@@ -3,6 +3,8 @@ import { parseAbi } from "viem";
 export const vaultAbi = parseAbi([
   "function setAgent(address agent, bytes32 limit, bytes proof, uint48 until)",
   "function revokeAgent(address agent)",
+  "function allowOwnerBalance()",
+  "function owner() view returns (address)",
   "function pay(address merchant, bytes32 amount, bytes proof, bytes32 memo) returns (uint256)",
   "function agentInfo(address agent) view returns (uint48 until, bool active, bytes32 remaining)",
   "function payment(uint256 id) view returns ((address agent, address merchant, bytes32 transferred, bytes32 memo, uint64 blockNumber))",

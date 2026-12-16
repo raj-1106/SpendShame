@@ -45,18 +45,21 @@ Chain: BSC testnet (97).
 | Encrypted cap set | [setAgent tx](https://testnet.bscscan.com/tx/0x51ffab7b29bdcf96ab2fec8c1d18ffc26e997d900c5bf8456ff943389552a526) |
 | Under-cap payment: merchant decrypts 40, delivers | [pay tx](https://testnet.bscscan.com/tx/0x2cdc1aafda46bc9d1d7f4e48e9f866d4adcdc3e5281072e92f9596c8e69430e6) |
 | Over-cap payment: 0 moved, no revert, merchant refuses | [pay tx](https://testnet.bscscan.com/tx/0xc31e0111a22288d36a919103bb055b7dbaf294b91cec430b80f49581c3234efa) |
+| Re-run with hashed memo: pay 40 under cap, memo is keccak256("order-1") | [pay tx](https://testnet.bscscan.com/tx/0x27f298bde224d0beb6dcb620ebc0613dca95b4024f2b4218804847328c81cc79); over-cap re-run: [pay tx](https://testnet.bscscan.com/tx/0x8d123dd848b5c8af716b3ef9e2bda380afeb8a54388e9878d4e73a3220f31f7d) |
+| Owner decrypts vault balance = 520 via `allowOwnerBalance` | [allowOwnerBalance tx](https://testnet.bscscan.com/tx/0x90f644627b6e473cfe92466e8c62890f1a40866a2ab8ba63c952f64250d15d61) |
+| Underfunded case: cap 5000, pay 620 > balance 520 moves 0 (t == 0), remaining unchanged, merchant refuses | [setAgent tx](https://testnet.bscscan.com/tx/0xb498bf7892c93ba023973e49a86a3636b658300c8af17d6a686b2dc86f05ac9c), [pay tx](https://testnet.bscscan.com/tx/0x4ddd28476a94aa4d3b18acf4cc4dd157b6321153f92750b6a065bb405c5254c5) |
 | Stranger cannot decrypt | Refused live ("not entitled to decrypt"); see [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md) |
 | Unit and attack tests | 15 forge tests in [test/SpendVault.t.sol](test/SpendVault.t.sol), against a local stand-in token |
-| Web app | Company console, merchant, public receipts, stranger demo (run locally, `npm run app`) |
+| Web app | Company console, merchant, public receipts, stranger demo (run locally, `npm run app`). Also has a Deploy vault button and a vault balance reveal; these compile and build but have not been exercised against chain 97 from the browser |
 
 All hashes and the step-by-step table are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md). The kill-switch loop is reproducible with `scripts/e2e.ts`.
 
 ### Not done yet
 - No hosted app (local only) and no demo video.
 - HCU is inferred, not measured (see [docs/HCU.md](docs/HCU.md)).
-- The e2e has not been re-run since the memo was switched to a hash; the two payments above carry cleartext memos.
-- Vault balance decrypt (`allowOwnerBalance`) is not exercised live, and its grant goes stale after each transfer.
-- No deploy button in the app; the vault was deployed by script.
+- The first run's two payments (the first under-cap and over-cap rows above) carry cleartext memos; only the re-run uses a hashed memo.
+- The vault balance decrypt was shown live by script, but its grant goes stale after each transfer (the owner must call `allowOwnerBalance` again).
+- The in-app Deploy vault button exists but has not been used live; the deployed vault was deployed by script.
 - Not built: auditor view, per-merchant rate limit, OpenZeppelin-native limited-operator mode.
 - No security audit; no LICENSE file yet.
 

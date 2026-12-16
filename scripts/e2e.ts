@@ -1,13 +1,14 @@
 // Kill-switch loop on chain 97: setAgent -> pay under cap -> pay over cap (0, no revert) -> merchant refuses.
-// Plus: a stranger cannot decrypt the payment. Sends 3 transactions. Prints every tx hash.
+// Plus: a stranger cannot decrypt the payment. Sends 7 transactions. Prints every tx hash.
 import { generatePrivateKey } from "viem/accounts";
-import { keccak256, toHex, type Address, type Hex } from "viem";
+import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem";
 import { makeSdk, need } from "./lib/sdk.ts";
 import { vaultAbi } from "./lib/vault.ts";
 import { pay, myRemaining } from "../agent/agent.ts";
 import { checkPayment } from "../merchant/merchant.ts";
 
 const VAULT = need("SPEND_VAULT") as Address;
+const CUSDC = need("CUSDC_MOCK") as Address;
 const company = makeSdk(need("COMPANY_PRIVATE_KEY") as Hex);
 const agentAddr = makeSdk(need("AGENT_PRIVATE_KEY") as Hex).account.address;
 const merchantAddr = makeSdk(need("MERCHANT_PRIVATE_KEY") as Hex).account.address;
@@ -66,6 +67,34 @@ async function main() {
     console.log("stranger error:", (e as Error).message.split("\n")[0]);
   }
   check("stranger cannot decrypt t", blocked);
+
+  // 5. vault balance: owner re-grants the (new) balance handle, then decrypts it
+  const abTx = await company.walletClient.writeContract({ address: VAULT, abi: vaultAbi, functionName: "allowOwnerBalance" });
+  await company.publicClient.waitForTransactionReceipt({ hash: abTx });
+  console.log("5 allowOwnerBalance tx:", abTx);
+  const balHandle = (await company.publicClient.readContract({
+    address: CUSDC, abi: parseAbi(["function confidentialBalanceOf(address) view returns (bytes32)"]),
+    functionName: "confidentialBalanceOf", args: [VAULT],
+  })) as Hex;
+  const vaultBal = BigInt((await company.sdk.decryption.decryptValues([{ encryptedValue: balHandle, contractAddress: CUSDC }]))[balHandle] as bigint);
+  console.log("5 vault balance (units):", vaultBal);
+  check("5 owner decrypts vault balance", vaultBal > 0n);
+
+  // 6. underfunded vault: cap far above the balance, pay more than the balance -> t == 0, remaining unchanged
+  const big = 5000n * U;
+  const enc2 = await company.sdk.encrypt({ values: [{ type: "euint64", value: big }], contractAddress: VAULT, userAddress: company.account.address });
+  const set2 = await company.walletClient.writeContract({
+    address: VAULT, abi: vaultAbi, functionName: "setAgent",
+    args: [agentAddr, enc2.encryptedValues[0] as Hex, enc2.inputProof, until],
+  });
+  await company.publicClient.waitForTransactionReceipt({ hash: set2 });
+  console.log("6 setAgent(5000) tx:", set2);
+  const over = vaultBal + 100n * U;
+  const p3 = await pay(merchantAddr, over, memo("order-3"));
+  console.log("6 pay(> vault balance) tx:", p3.hash, "paymentId", p3.paymentId);
+  check("6 underfunded: transferred == 0, no revert", p3.transferred === 0n);
+  check("6 underfunded: remaining unchanged (5000)", (await myRemaining()) === big);
+  check("6 merchant refuses", (await checkPayment(p3.paymentId, over)) === "refuse");
 }
 
 await main();

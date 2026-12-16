@@ -1,152 +1,198 @@
-import { useState } from "react";
-import { parseUnits, formatUnits, type Address, type Hex } from "viem";
+import { useEffect, useState } from "react";
+import { formatUnits, parseAbi, parseUnits, type Address, type Hex } from "viem";
 import { connect, decrypt, vaultAbi, CUSDC, DEFAULT_VAULT, type Session } from "./chain.ts";
+import { Activity, Btn, Field, addrLink, useActions } from "./ui.tsx";
+import { Merchant } from "./Merchant.tsx";
+import { Receipt } from "./Receipt.tsx";
+import { Stranger } from "./Stranger.tsx";
+import artifact from "./SpendVault.artifact.json" with { type: "json" };
 
 const fmt = (v: bigint) => formatUnits(v, 6);
 const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const balAbi = parseAbi(["function confidentialBalanceOf(address) view returns (bytes32)"]);
+
+type Row = { id: bigint; merchant: Address; t: bigint };
 
 function Company() {
   const [s, setS] = useState<Session>();
   const [vault, setVault] = useState<Address>(DEFAULT_VAULT);
+  const [owner, setOwner] = useState<Address>();
   const [agent, setAgent] = useState("");
   const [cap, setCap] = useState("100");
   const [days, setDays] = useState("7");
   const [fund, setFund] = useState("100");
-  const [log, setLog] = useState<string[]>([]);
-  const [info, setInfo] = useState<string>("");
-  const [rows, setRows] = useState<{ id: bigint; agent: Address; merchant: Address; t: string }[]>([]);
-  const say = (m: string) => setLog((l) => [m, ...l].slice(0, 12));
-  const run = (name: string, f: () => Promise<unknown>) => async () => {
-    try {
-      say(`${name}...`);
-      await f();
-      say(`${name}: done`);
-    } catch (e) {
-      say(`${name}: ${(e as Error).message.split("\n")[0]}`);
-    }
-  };
-  const need = () => {
-    if (!s) throw new Error("connect first");
-    return s;
-  };
-  const send = async (fn: "setAgent" | "revokeAgent", args: unknown[]) => {
+  const [status, setStatus] = useState<{ active: boolean; until: number; remaining: string }>();
+  const [rows, setRows] = useState<Row[]>();
+  const [vaultBal, setVaultBal] = useState<string>();
+  const { busy, feed, note, run } = useActions();
+
+  useEffect(() => {
+    if (!s) return;
+    let live = true;
+    setOwner(undefined);
+    s.publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "owner" }).then((o) => live && setOwner(o as Address)).catch(() => live && setOwner(undefined));
+    return () => { live = false; };
+  }, [s, vault]);
+  const isOwner = !!s && !!owner && s.account.toLowerCase() === owner.toLowerCase();
+  const need = () => { if (!s) throw new Error("connect a wallet first"); return s; };
+  const write = async (fn: "setAgent" | "revokeAgent" | "allowOwnerBalance", args: unknown[]) => {
     const c = need();
     const hash = await c.walletClient.writeContract({ address: vault, abi: vaultAbi, functionName: fn, args } as never);
     await c.publicClient.waitForTransactionReceipt({ hash });
-    say(`${fn} tx ${hash}`);
+    note(`${fn} confirmed`, hash);
   };
 
   return (
-    <main style={{ fontFamily: "system-ui", maxWidth: 760, margin: "2rem auto", padding: "0 1rem" }}>
-      <h1>SpendShame: company console</h1>
-      <p>Confidential agent spend limits on BSC testnet (97). Caps and amounts never appear in cleartext on chain.</p>
-      {!s ? (
-        <button onClick={run("connect", async () => setS(await connect()))}>Connect wallet</button>
-      ) : (
-        <p>Connected: {s.account}</p>
-      )}
-      <label>
-        Vault <input style={{ width: "28em" }} value={vault} onChange={(e) => setVault(e.target.value as Address)} />
-      </label>
+    <section>
+      <h1>Company console</h1>
+      <p className="lede">Fund a vault, give an AI agent an encrypted spend cap, and watch what it pays. Caps and amounts are encrypted on chain; only you, the agent and the paid merchant can decrypt them.</p>
 
-      <h2>Fund vault</h2>
-      <input value={fund} onChange={(e) => setFund(e.target.value)} /> cUSDCMock{" "}
-      <button
-        onClick={run("fund", async () => {
-          const r = await need().sdk.createToken(CUSDC).confidentialTransfer(vault, parseUnits(fund, 6));
-          say(`fund tx ${(r as { txHash?: string }).txHash ?? ""}`);
-        })}
-      >
-        Send
-      </button>
-
-      <h2>Set agent cap</h2>
-      <div>
-        <input placeholder="agent address" style={{ width: "28em" }} value={agent} onChange={(e) => setAgent(e.target.value)} />
+      <div className="card">
+        <h2><span className="step">1</span> Connect</h2>
+        <p className="hint">Use the wallet that owns the vault. Network: BSC testnet (97).</p>
+        <div className="row">
+          {!s ? (
+            <Btn kind="primary" busy={busy.connect} onClick={run("connect", async () => setS(await connect()))}>Connect wallet</Btn>
+          ) : (
+            <span>Connected as {addrLink(s.account)}</span>
+          )}
+          <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />
+        </div>
+        {s && owner && !isOwner && (
+          <div className="banner warn" style={{ marginTop: 12 }}>
+            This vault is owned by {addrLink(owner)}, not your wallet. Funding works from any account that holds cUSDC, but setting caps, revoking and revealing the balance will fail.
+          </div>
+        )}
+        {s && isOwner && <div className="banner ok" style={{ marginTop: 12 }}>You own this vault.</div>}
+        <details style={{ marginTop: 10 }}>
+          <summary>Deploy a new vault owned by my wallet</summary>
+          <p className="hint" style={{ marginTop: 8 }}>Deploys a fresh immutable SpendVault for cUSDCMock. You then fund it and set caps from this wallet.</p>
+          <Btn
+            busy={busy.deploy}
+            disabled={!s}
+            onClick={run("deploy", async () => {
+              const c = need();
+              const hash = await c.walletClient.deployContract({ abi: artifact.abi, bytecode: artifact.bytecode as Hex, args: [CUSDC, c.account] } as never);
+              const r = await c.publicClient.waitForTransactionReceipt({ hash });
+              if (!r.contractAddress) throw new Error("no contract address");
+              setVault(r.contractAddress);
+              note(`New vault ${r.contractAddress}`, hash);
+            })}
+          >
+            Deploy vault
+          </Btn>
+        </details>
       </div>
-      <input value={cap} onChange={(e) => setCap(e.target.value)} /> cap, <input style={{ width: "3em" }} value={days} onChange={(e) => setDays(e.target.value)} /> days{" "}
-      <button
-        onClick={run("setAgent", async () => {
-          const c = need();
-          const enc = await c.sdk.encrypt({
-            values: [{ type: "euint64", value: parseUnits(cap, 6) }],
-            contractAddress: vault,
-            userAddress: c.account,
-          });
-          const until = Math.floor(Date.now() / 1000) + Number(days) * 86400;
-          await send("setAgent", [agent, enc.encryptedValues[0], enc.inputProof, until]);
-        })}
-      >
-        Set cap (replaces remaining)
-      </button>{" "}
-      <button onClick={run("revoke", () => send("revokeAgent", [agent]))}>Revoke</button>
 
-      <h2>Agent status</h2>
-      <button
-        onClick={run("read agent", async () => {
-          const c = need();
-          const [until, active, rem] = await c.publicClient.readContract({
-            address: vault, abi: vaultAbi, functionName: "agentInfo", args: [agent as Address],
-          });
-          const remaining = rem === ZERO ? "none" : fmt(await decrypt(c, rem as Hex, vault));
-          setInfo(`active: ${active} | expires: ${new Date(Number(until) * 1000).toLocaleString()} | remaining: ${remaining}`);
-        })}
-      >
-        Read + decrypt remaining
-      </button>
-      <p>{info}</p>
+      <div className="card">
+        <h2><span className="step">2</span> Fund the vault</h2>
+        <p className="hint">A confidential transfer of cUSDCMock to the vault. The amount is hidden on chain.</p>
+        <div className="row">
+          <Field label="Amount (cUSDC)" inputMode="decimal" value={fund} onChange={setFund} />
+          <Btn kind="primary" disabled={!s} busy={busy.fund} onClick={run("fund", async () => {
+            const r = await need().sdk.createToken(CUSDC).confidentialTransfer(vault, parseUnits(fund, 6));
+            note("Vault funded", (r as { txHash?: string }).txHash);
+          })}>Send to vault</Btn>
+        </div>
+      </div>
 
-      <h2>Payments by agent</h2>
-      <button
-        onClick={run("payments", async () => {
-          const c = need();
-          const ids = await c.publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "paymentsBy", args: [agent as Address] });
-          const out: typeof rows = [];
-          for (const id of ids) {
-            const p = await c.publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "payment", args: [id] });
-            out.push({ id, agent: p.agent, merchant: p.merchant, t: fmt(await decrypt(c, p.transferred as Hex, vault)) });
-          }
-          setRows(out);
-        })}
-      >
-        Load + decrypt
-      </button>
-      <table>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={String(r.id)}>
-              <td>#{String(r.id)}</td>
-              <td>{r.merchant}</td>
-              <td>{r.t === "0" ? "REFUSED (0 moved)" : `paid ${r.t}`}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="card">
+        <h2><span className="step">3</span> Set the agent's cap</h2>
+        <p className="hint">The cap is encrypted before it leaves your browser. Setting it again replaces the remaining budget.</p>
+        <div className="row">
+          <Field grow mono label="Agent address" placeholder="0x…" value={agent} onChange={setAgent} />
+          <Field label="Cap (cUSDC)" inputMode="decimal" value={cap} onChange={setCap} />
+          <Field label="Valid for (days)" value={days} onChange={setDays} />
+        </div>
+        <div className="row" style={{ marginTop: 12 }}>
+          <Btn kind="primary" disabled={!s || !agent} busy={busy.cap} onClick={run("cap", async () => {
+            const c = need();
+            const enc = await c.sdk.encrypt({ values: [{ type: "euint64", value: parseUnits(cap, 6) }], contractAddress: vault, userAddress: c.account });
+            const until = Math.floor(Date.now() / 1000) + Number(days) * 86400;
+            await write("setAgent", [agent, enc.encryptedValues[0], enc.inputProof, until]);
+          })}>Set encrypted cap</Btn>
+          <Btn kind="danger" disabled={!s || !agent} busy={busy.revoke} onClick={run("revoke", () => write("revokeAgent", [agent]))}>Revoke agent</Btn>
+        </div>
+      </div>
 
-      <h2>Log</h2>
-      <pre style={{ whiteSpace: "pre-wrap" }}>{log.join("\n")}</pre>
-    </main>
+      <div className="card">
+        <h2><span className="step">4</span> Monitor</h2>
+        <p className="hint">Decrypts in your browser; you sign a one-time permit.</p>
+        <div className="row">
+          <Btn disabled={!s || !agent} busy={busy.status} onClick={run("status", async () => {
+            const c = need();
+            const [until, active, rem] = await c.publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "agentInfo", args: [agent as Address] });
+            setStatus({ active, until: Number(until), remaining: rem === ZERO ? "not set" : fmt(await decrypt(c, rem as Hex, vault)) });
+          })}>Agent status + remaining</Btn>
+          <Btn disabled={!s || !agent} busy={busy.pays} onClick={run("pays", async () => {
+            const c = need();
+            const ids = await c.publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "paymentsBy", args: [agent as Address] });
+            const out: Row[] = [];
+            for (const id of ids) {
+              const p = await c.publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "payment", args: [id] });
+              out.push({ id, merchant: p.merchant, t: await decrypt(c, p.transferred as Hex, vault) });
+            }
+            setRows(out);
+          })}>Payments</Btn>
+          <Btn disabled={!s || !isOwner} busy={busy.bal} onClick={run("bal", async () => {
+            const c = need();
+            await write("allowOwnerBalance", []);
+            const h = (await c.publicClient.readContract({ address: CUSDC, abi: balAbi, functionName: "confidentialBalanceOf", args: [vault] })) as Hex;
+            setVaultBal(fmt(await decrypt(c, h, CUSDC)));
+          })}>Reveal vault balance</Btn>
+        </div>
+        {(status || vaultBal !== undefined) && (
+          <div className="stat">
+            {status && (
+              <>
+                <div><span>Agent</span><b>{!status.active ? <span className="chip bad">revoked</span> : status.until * 1000 < Date.now() ? <span className="chip warn">expired</span> : <span className="chip ok">active</span>}</b></div>
+                <div><span>Expires</span><b>{new Date(status.until * 1000).toLocaleDateString()}</b></div>
+                <div><span>Remaining</span><b>{status.remaining}</b></div>
+              </>
+            )}
+            {vaultBal !== undefined && <div><span>Vault balance</span><b>{vaultBal}</b></div>}
+          </div>
+        )}
+        {rows && (rows.length === 0 ? <p className="empty">No payments by this agent yet.</p> : (
+          <div className="scroll" style={{ marginTop: 14 }}><table>
+            <thead><tr><th scope="col">#</th><th scope="col">Merchant</th><th scope="col">Outcome</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={String(r.id)}><td>{String(r.id)}</td><td>{addrLink(r.merchant)}</td>
+                <td>{r.t === 0n ? <span className="chip bad">refused: 0 moved</span> : <span className="chip ok">paid {fmt(r.t)}</span>}</td></tr>
+            ))}</tbody>
+          </table></div>
+        ))}
+      </div>
+      <Activity feed={feed} />
+    </section>
   );
 }
 
-import { Merchant } from "./Merchant.tsx";
-import { Receipt } from "./Receipt.tsx";
-import { Stranger } from "./Stranger.tsx";
-
 const pages = { company: Company, merchant: Merchant, receipts: Receipt, stranger: Stranger } as const;
+type Page = keyof typeof pages;
+const labels: Record<Page, string> = { company: "Company", merchant: "Merchant", receipts: "Public receipts", stranger: "Stranger demo" };
 
 export function App() {
-  const [page, setPage] = useState<keyof typeof pages>((location.hash.slice(1) as keyof typeof pages) in pages ? (location.hash.slice(1) as keyof typeof pages) : "company");
-  const go = (p: keyof typeof pages) => { location.hash = p; setPage(p); };
-  const Page = pages[page];
+  const initial = location.hash.slice(1) as Page;
+  const [page, setPage] = useState<Page>(Object.hasOwn(pages, initial) ? initial : "company");
+  const go = (p: Page) => { location.hash = p; setPage(p); };
+  useEffect(() => {
+    const onHash = () => { const h = location.hash.slice(1); if (Object.hasOwn(pages, h)) setPage(h as Page); };
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+  const Active = pages[page];
   return (
-    <div style={{ fontFamily: "system-ui", maxWidth: 820, margin: "1.5rem auto", padding: "0 1rem" }}>
-      <nav style={{ display: "flex", gap: 12 }}>
-        {(Object.keys(pages) as (keyof typeof pages)[]).map((p) => (
-          <button key={p} onClick={() => go(p)} disabled={p === page}>{p}</button>
+    <div className="shell">
+      <header className="top">
+        <div className="brand">SpendShame<small>confidential agent spend limits · BSC testnet</small></div>
+      </header>
+      <nav className="tabs" aria-label="Sections">
+        {(Object.keys(pages) as Page[]).map((p) => (
+          <button key={p} onClick={() => go(p)} aria-current={p === page ? "page" : undefined}>{labels[p]}</button>
         ))}
       </nav>
-      <Page />
+      <main><Active /></main>
     </div>
   );
 }

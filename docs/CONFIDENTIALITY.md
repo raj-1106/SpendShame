@@ -28,4 +28,5 @@ An over-cap payment moves 0 and the transaction succeeds. A revert would let any
 ## Evidence
 - Live on chain 97 (docs/DEPLOYMENTS.md): the merchant decrypts `t == 40` for the under-cap payment and `t == 0` for the over-cap payment; a random stranger key is refused ("not entitled to decrypt ... needs an on-chain ACL grant").
 - Forge tests check ACLs with the ACL contract's `isAllowed` (merchant yes on `t`, no on `remaining`; other agent no; stranger no).
-- Not yet shown live: that the merchant cannot decrypt `remaining`, and the vault balance decrypt.
+- The owner's vault balance decrypt is shown live (balance 520 via `allowOwnerBalance`, see docs/DEPLOYMENTS.md).
+- Not yet shown live: that the merchant cannot decrypt `remaining`.

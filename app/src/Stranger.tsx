@@ -1,40 +1,40 @@
 import { useState } from "react";
-import { type Address, type Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { decrypt, publicClient, strangerSession, vaultAbi, DEFAULT_VAULT } from "./chain.ts";
+import { Activity, Btn, Field, useActions } from "./ui.tsx";
 
 export function Stranger() {
   const [vault, setVault] = useState<Address>(DEFAULT_VAULT);
   const [id, setId] = useState("0");
   const [out, setOut] = useState<{ who: string; ok: boolean; text: string }>();
-  const [busy, setBusy] = useState(false);
-  const attempt = async () => {
-    setBusy(true);
-    setOut(undefined);
-    const s = strangerSession(); // fresh random key: no on-chain rights
-    try {
-      const p = await publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "payment", args: [BigInt(id)] });
-      const v = await decrypt(s, p.transferred as Hex, vault);
-      setOut({ who: s.account, ok: true, text: `UNEXPECTED: decrypted ${v}` });
-    } catch (e) {
-      setOut({ who: s.account, ok: false, text: (e as Error).message.split("\n")[0] });
-    }
-    setBusy(false);
-  };
+  const { busy, feed, run } = useActions();
   return (
     <section>
-      <h1>Stranger decrypt demo</h1>
-      <p>A brand-new random key tries to decrypt a real payment amount on the vault. It should be refused: only the agent, merchant and company are granted access.</p>
-      <p>
-        <label>Vault <input style={{ width: "28em" }} value={vault} onChange={(e) => setVault(e.target.value as Address)} /></label>{" "}
-        payment # <input style={{ width: "3em" }} value={id} onChange={(e) => setId(e.target.value)} />{" "}
-        <button disabled={busy} onClick={attempt}>{busy ? "trying..." : "Try to decrypt as a stranger"}</button>
-      </p>
+      <h1>Stranger demo</h1>
+      <p className="lede">A brand-new random key tries to read a real payment amount. Only the agent, the merchant and the company hold a decrypt grant, so the stranger should be refused.</p>
+      <div className="card">
+        <div className="row">
+          <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />
+          <Field label="Payment #" value={id} onChange={setId} />
+          <Btn kind="primary" busy={busy.try} onClick={run("try", async () => {
+            setOut(undefined);
+            const s = strangerSession(); // fresh random key, no on-chain rights
+            const p = await publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "payment", args: [BigInt(id)] });
+            try {
+              const v = await decrypt(s, p.transferred as Hex, vault);
+              setOut({ who: s.account, ok: true, text: `Unexpected: decrypted ${v}` });
+            } catch (e) {
+              setOut({ who: s.account, ok: false, text: (e as Error).message.split("\n")[0] });
+            }
+          })}>Try to decrypt as a stranger</Btn>
+        </div>
+      </div>
       {out && (
-        <p style={{ color: out.ok ? "crimson" : "green" }}>
-          <b>{out.ok ? "" : "REFUSED as expected. "}</b>
-          stranger {out.who}: {out.text}
-        </p>
+        <div role="status" className={`banner ${out.ok ? "bad" : "ok"}`}>
+          <b>{out.ok ? "Leak!" : "Refused, as designed."}</b> Stranger <span className="mono">{out.who}</span>: {out.text}
+        </div>
       )}
+      <Activity feed={feed} />
     </section>
   );
 }

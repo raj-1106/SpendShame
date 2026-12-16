@@ -23,6 +23,7 @@
   },
   "scripts": {
     "app": "vite --config app/vite.config.ts app",
-    "build:app": "vite build --config app/vite.config.ts app"
+    "build:app": "vite build --config app/vite.config.ts app",
+    "sync:artifact": "node scripts/sync-artifact.mjs"
   }
 }
