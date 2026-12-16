@@ -1,0 +1,102 @@
+<div align="center">
+
+# SpendShame
+
+**Give an AI agent a confidential spend limit. Merchants get paid and never learn the cap.**
+
+A limited-spender vault over a confidential stablecoin on BSC testnet, built on Zama FHEVM. The company funds a vault and sets an encrypted cap per agent. The agent pays merchants; an over-cap payment moves 0 and does not revert, so nobody can probe the cap.
+
+</div>
+
+## What it is
+
+**The problem.** An autonomous agent with a payment key is a blank cheque. Public on-chain limits reveal a company's budget to every merchant and competitor, and a limit that reverts when exceeded lets anyone binary-search it.
+
+**The solution.** `SpendVault` holds the real registry token cUSDCMock. Each agent has an encrypted `remaining` budget. A payment is clamped against it under encryption: within budget, money moves; over budget, 0 moves and the transaction still succeeds. The merchant decrypts what it actually received and delivers only if paid in full.
+
+## How it works
+
+**Encrypted cap.** The company encrypts a cap and calls `setAgent`. Only the company and that agent can decrypt it.
+
+**Clamp, don't revert.** `pay` computes `send = remaining >= amount ? amount : 0` on ciphertexts, transfers `send`, and subtracts what was actually transferred. Merchants see only one bit per payment: paid or refused.
+
+**Delivery-gating receipt.** The vault grants the transferred amount to the agent, the company and the merchant. The merchant decrypts it and delivers only if it equals the price. A public receipt page shows that payments happened (who, to whom, block, memo hash) and never amounts.
+
+## Screenshots
+
+Live data on BSC testnet (chain 97), test accounts only.
+
+| Company console | Merchant page |
+|---|---|
+| ![Company console](docs/screenshots/company-console.png) | ![Merchant page](docs/screenshots/merchant.png) |
+
+| Public receipts | Stranger refused |
+|---|---|
+| ![Public receipts](docs/screenshots/receipts.png) | ![Stranger decrypt refused](docs/screenshots/stranger.png) |
+
+## What is live today
+
+Chain: BSC testnet (97).
+
+| Piece | Evidence |
+|---|---|
+| SpendVault deployed | [0x4300e9de784932d7fd1ee9d99d05bd757be137a9](https://testnet.bscscan.com/address/0x4300e9de784932d7fd1ee9d99d05bd757be137a9), deploy tx [0xca84ef…6a55](https://testnet.bscscan.com/tx/0xca84efef41301ed5d739ba7d9416bdaa46cac57be5a3c83e45040316e24d6a55) |
+| Real registry token | cUSDCMock [0xbD875F…9e78](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
+| Encrypted cap set | [setAgent tx](https://testnet.bscscan.com/tx/0x51ffab7b29bdcf96ab2fec8c1d18ffc26e997d900c5bf8456ff943389552a526) |
+| Under-cap payment: merchant decrypts 40, delivers | [pay tx](https://testnet.bscscan.com/tx/0x2cdc1aafda46bc9d1d7f4e48e9f866d4adcdc3e5281072e92f9596c8e69430e6) |
+| Over-cap payment: 0 moved, no revert, merchant refuses | [pay tx](https://testnet.bscscan.com/tx/0xc31e0111a22288d36a919103bb055b7dbaf294b91cec430b80f49581c3234efa) |
+| Stranger cannot decrypt | Refused live ("not entitled to decrypt"); see [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md) |
+| Unit and attack tests | 15 forge tests in [test/SpendVault.t.sol](test/SpendVault.t.sol), against a local stand-in token |
+| Web app | Company console, merchant, public receipts, stranger demo (run locally, `npm run app`) |
+
+All hashes and the step-by-step table are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md). The kill-switch loop is reproducible with `scripts/e2e.ts`.
+
+### Not done yet
+- No hosted app (local only) and no demo video.
+- HCU is inferred, not measured (see [docs/HCU.md](docs/HCU.md)).
+- The e2e has not been re-run since the memo was switched to a hash; the two payments above carry cleartext memos.
+- Vault balance decrypt (`allowOwnerBalance`) is not exercised live, and its grant goes stale after each transfer.
+- No deploy button in the app; the vault was deployed by script.
+- Not built: auditor view, per-merchant rate limit, OpenZeppelin-native limited-operator mode.
+- No security audit; no LICENSE file yet.
+
+## Trust and limitations
+- The vault holds funds. It is immutable and only the owner can withdraw, but it is **unaudited**.
+- cUSDCMock is a proxy that Zama's owner can upgrade or pause; a pause blocks all payments.
+- Addresses, timing, payment count and the agent-to-merchant graph are public. Expiry and active flag are cleartext.
+- Merchants learn one bit per payment (paid or refused). An agent that stops paying a merchant also leaks.
+- If the relayer or KMS is down, payments still execute but nobody can decrypt, so delivery stalls.
+
+Details: [docs/CONFIDENTIALITY.md](docs/CONFIDENTIALITY.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
+## Under the hood
+- Contract: Solidity 0.8.27, Zama FHEVM via `@fhevm/solidity` 0.14.9 (`ZamaBscConfig`), OpenZeppelin confidential-contracts 0.5.3 interfaces.
+- Off-chain: `@zama-fhe/sdk` 3.9.2 (`node()` and `web()` relayers), viem, Node 22+.
+- Why a vault: OpenZeppelin's native limited operator (PR #445) is unreleased and the deployed cUSDCMock lacks it. The vault mirrors its semantics. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Chain-97 token: registry pair USDCMock (open `mint`) to cUSDCMock.
+
+## Setup and checks
+
+Requires Node 22+ and [Foundry](https://getfoundry.sh).
+
+```bash
+npm install
+forge soldeer install
+forge test                      # 15 tests, local cleartext stack
+cp .env.example .env            # fill RPC URL and three testnet keys
+npx tsx scripts/fund.ts 1000    # mint USDCMock + wrap to cUSDCMock (company key)
+npx tsx scripts/deploy.ts       # deploy SpendVault (set SPEND_VAULT in .env)
+npx tsx scripts/fundvault.ts 500
+npx tsx scripts/e2e.ts          # kill-switch loop on chain 97 (sends 3 txs)
+npm run app                     # web app at http://localhost:5173
+```
+
+Use testnet-only keys. `.env` is gitignored.
+
+## Documentation
+- [PLAN](docs/PLAN.md) · [VERIFICATION](docs/VERIFICATION.md) · [ARCHITECTURE](docs/ARCHITECTURE.md)
+- [CONFIDENTIALITY](docs/CONFIDENTIALITY.md) · [THREAT_MODEL](docs/THREAT_MODEL.md)
+- [DEPLOYMENTS](docs/DEPLOYMENTS.md) · [HCU](docs/HCU.md) · [MAINNET](docs/MAINNET.md)
+
+## License
+`contracts/SpendVault.sol` carries the SPDX identifier BSD-3-Clause-Clear. There is no top-level LICENSE file yet.
