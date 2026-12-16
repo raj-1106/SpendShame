@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: BSD-3-Clause-Clear
+pragma solidity ^0.8.27;
+
+import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+
+/// @notice Limited-spender vault over a confidential ERC-7984 token. The company funds it; each agent has an
+/// encrypted cumulative `remaining`. An over-cap payment transfers 0 and does not revert, so reverts cannot be
+/// used to probe the cap. Unaudited.
+contract SpendVault is ZamaBscConfig {
+    struct Agent {
+        uint48 until;
+        bool active;
+        euint64 remaining;
+    }
+
+    struct Payment {
+        address agent;
+        address merchant;
+        euint64 transferred;
+        bytes32 memo;
+        uint64 blockNumber;
+    }
+
+    IERC7984 public immutable token;
+    address public immutable owner;
+
+    mapping(address => Agent) private _agents;
+    Payment[] private _payments;
+    mapping(address => uint256[]) private _byMerchant;
+    mapping(address => uint256[]) private _byAgent;
+
+    event AgentSet(address indexed agent, uint48 until, euint64 remaining);
+    event AgentRevoked(address indexed agent);
+    event Paid(
+        uint256 indexed paymentId,
+        address indexed agent,
+        address indexed merchant,
+        euint64 transferred,
+        bytes32 memo
+    );
+
+    error NotOwner();
+    error AgentNotActive();
+    error AgentExpired();
+
+    modifier onlyOwner() {
+        if (msg.sender != owner) revert NotOwner();
+        _;
+    }
+
+    constructor(IERC7984 token_, address owner_) {
+        token = token_;
+        owner = owner_;
+    }
+
+    /// @dev Replaces (does not add to) `remaining`.
+    function setAgent(address agent, externalEuint64 limit, bytes calldata proof, uint48 until) external onlyOwner {
+        euint64 r = FHE.fromExternal(limit, proof);
+        FHE.allowThis(r);
+        FHE.allow(r, owner);
+        FHE.allow(r, agent);
+        _agents[agent] = Agent({until: until, active: true, remaining: r});
+        emit AgentSet(agent, until, r);
+    }
+
+    function revokeAgent(address agent) external onlyOwner {
+        _agents[agent].active = false;
+        emit AgentRevoked(agent);
+    }
+
+    function pay(address merchant, externalEuint64 amount, bytes calldata proof, bytes32 memo)
+        external
+        returns (uint256 paymentId)
+    {
+        Agent storage ag = _agents[msg.sender];
+        if (!ag.active) revert AgentNotActive();
+        if (block.timestamp > ag.until) revert AgentExpired();
+
+        euint64 a = FHE.fromExternal(amount, proof);
+        euint64 send = FHE.select(FHE.le(a, ag.remaining), a, FHE.asEuint64(0));
+        FHE.allowTransient(send, address(token));
+        euint64 t = token.confidentialTransfer(merchant, send);
+
+        euint64 rem = FHE.sub(ag.remaining, t);
+        FHE.allowThis(rem);
+        FHE.allow(rem, owner);
+        FHE.allow(rem, msg.sender);
+        ag.remaining = rem;
+
+        FHE.allow(t, msg.sender);
+        FHE.allow(t, owner);
+        FHE.allow(t, merchant);
+
+        paymentId = _payments.length;
+        _payments.push(Payment(msg.sender, merchant, t, memo, uint64(block.number)));
+        _byMerchant[merchant].push(paymentId);
+        _byAgent[msg.sender].push(paymentId);
+        emit Paid(paymentId, msg.sender, merchant, t, memo);
+    }
+
+    function withdraw(address to, externalEuint64 amount, bytes calldata proof) external onlyOwner {
+        euint64 a = FHE.fromExternal(amount, proof);
+        FHE.allowTransient(a, address(token));
+        token.confidentialTransfer(to, a);
+    }
+
+    /// @dev Grants the owner the current balance handle. Each transfer makes a new handle, so re-call after changes.
+    function allowOwnerBalance() external onlyOwner {
+        FHE.allow(token.confidentialBalanceOf(address(this)), owner);
+    }
+
+    function agentInfo(address agent) external view returns (uint48 until, bool active, euint64 remaining) {
+        Agent storage ag = _agents[agent];
+        return (ag.until, ag.active, ag.remaining);
+    }
+
+    function payment(uint256 id) external view returns (Payment memory) {
+        return _payments[id];
+    }
+
+    function paymentsOf(address merchant) external view returns (uint256[] memory) {
+        return _byMerchant[merchant];
+    }
+
+    function paymentsBy(address agent) external view returns (uint256[] memory) {
+        return _byAgent[agent];
+    }
+}

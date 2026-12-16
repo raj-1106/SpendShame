@@ -1,0 +1,82 @@
+# SpendShame - Verification
+
+Date: 2026-12-15. Method: read-only. Sources: official docs, GitHub REST API, npm registry, free public BSC testnet RPC. Nothing was signed, sent, deployed, or minted. Labels: VERIFIED = checked against the cited source; UNVERIFIED = not yet checked; INFERRED = computed from verified inputs.
+
+## GO / NO-GO
+- Primitive = OZ PR #445 limited operator on existing cUSDCMock: **NO-GO** (unreleased; cUSDCMock lacks the selector).
+- Primitive = own SpendVault mirroring PR #445 semantics on real cUSDCMock: **CONDITIONAL GO**. Conditions: Day-2 spike (Dec 16) and Day-4 kill switch (Dec 18 23:59 UTC) on chain 97.
+
+## (a) OZ PR #445 "Amount based spending limits for ERC-7984 operators" - VERIFIED
+Source: api.github.com/repos/OpenZeppelin/openzeppelin-confidential-contracts/pulls/445; registry.npmjs.org.
+- Merged 2026-12-14T17:56:12Z, merge commit 112d889e57c2ffdda79ed3d809c12478034a12c5.
+- Not in any release: npm `@openzeppelin/confidential-contracts` latest = dev = 0.5.3 (2026-08-10); CHANGELOG tops at 0.5.3.
+- Master API: `setOperator(address operator, uint48 until, externalEuint64 limit, bytes inputProof)`; 2-arg `setOperator` removed; `isOperator` returns `(bool, euint64 limit)`, which breaks the ERC-7984 standard interface (per the PR's audit note).
+- Semantics: the limit is a cumulative allowance. After a limited transfer, `limit = FHE.sub(limit, transferred)`. Over-limit: `amount = FHE.select(FHE.le(amount, limit), amount, 0)`, so 0 moves with no revert. `~bytes32(0)` = unlimited.
+- ACL on the limit: `allowThis`, holder, operator. `OperatorSet` event carries the limit handle.
+- Unaudited.
+
+## (b) cUSDCMock on chain 97 - VERIFIED via read-only RPC
+- cUSDCMock 0xbD875FBC6048461f703691793049Da082CeF9e78 is an ERC1967 proxy. EIP-1967 implementation slot -> impl 0xc2200ccdb8900a7678f0223528536332c2496795 (22346 bytes of code). UUPS (`upgradeToAndCall` present). Owner 0xe3c1b892ffc56d7653c7f9c76bc2d91aee768d17. Pausable.
+- Registry 0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43 lists it as the only pair with USDCMock 0xf468c93b4f9c5fc72698d0674b7c5c61ced124dc (has `mint(address,uint256)`; access control UNVERIFIED).
+- Selector scan of impl:
+
+| Function | Result |
+|---|---|
+| `setOperator(address,uint48)` | FOUND |
+| `setOperator(address,uint48,bytes32,bytes)` (PR #445 limit) | NOT FOUND |
+| `confidentialTransfer` (both overloads) | FOUND |
+| `confidentialTransferFrom` (both overloads) | FOUND |
+| `confidentialTransferAndCall` / `FromAndCall` variants | FOUND |
+| `wrap(address,uint256)` | FOUND |
+| `unwrap` (2 overloads) | FOUND |
+| `finalizeUnwrap(bytes32,uint64,bytes)` | FOUND |
+| `discloseEncryptedAmount` | FOUND |
+| `confidentialBalanceOf` | FOUND |
+| observer / limit functions | NOT FOUND |
+
+- Conclusion: cUSDCMock does NOT have the limit feature.
+- BscScan source check: UNVERIFIED (blocked, HTTP 403).
+
+## (c) ERC7984 `_update` ACL and underfunding - VERIFIED (OZ master source)
+- `_update` grants on `transferred`: `FHE.allow(transferred, from)`, `FHE.allow(transferred, to)`, `FHE.allowTransient(transferred, operator)`, `FHE.allowThis(transferred)`; emits `ConfidentialTransfer(from, to, transferred, memo)` even when the amount is 0.
+- Consequence: the merchant (`to`) can user-decrypt `transferred` and sees 0 on denial. In the OZ operator path, the operator has only transient access on `transferred` and cannot decrypt it later; it can decrypt its limit.
+- Underfunded holder: `tryDecrease` gives `transferred = 0`, no revert.
+- UNVERIFIED: same `allow(to)` / `allow(from)` behavior on cUSDCMock's 0.5.x version (source check blocked).
+
+## (d) Zama SDK - VERIFIED (docs.zama.org/protocol/sdk/guides/configuration.md, api-references/sdk/relayernode.md, zamasdk.md; github.com/zama-ai/sdk/pull/944)
+- @zama-fhe/sdk 3.9.2, Node >= 22, exports `./node`; `node()` relayer drives @fhevm/sdk on the calling thread.
+- `createConfig` from `@zama-fhe/sdk/viem` with `publicClient`, `walletClient` (viem `privateKeyToAccount`), storage `memoryStorage` / `asyncLocalStorage`; `transportKeyPairDerivationSecret` for headless persistence.
+- `sdk.encrypt({ values: [{ value, type: "euint64" }], contractAddress, userAddress })` returns `{ encryptedValues, inputProof }`.
+- `sdk.permits.grantPermit([contracts])`; `sdk.decryption.decryptValues([{ encryptedValue, contractAddress }])`; permit TTL 30 days.
+- bscTestnet preset: id 97, relayer https://relayer.testnet.zama.org, gatewayChainId 10901, registry 0x84c5...; the SDK integration test runs BSC through `node()`.
+- UNVERIFIED: live run on 97 from our machine; user-decrypt latency (undocumented; measure).
+
+## (e) HCU and public decryption - VERIFIED (docs costs.md, hcu.md; api-reference/public-decryption.md)
+- Limits: 20M HCU per tx, 5M depth.
+- euint64 non-scalar: add 162k, sub 162k, ge 152k, le 149k, select 55k, eq 120k.
+- INFERRED: limited `transferFrom` about 952k HCU, depth about 640k. Vault clamp adds about 366k on top of a token transfer (about 586k), so `pay` is about 0.95M HCU. Fine for single payments.
+- Public decryption: `FHE.makePubliclyDecryptable` + SDK `decryptPublicValues` + `FHE.checkSignatures(handles, abiEncodedCleartexts, proof)`; no replay protection (needs own flag). Not used in the core design.
+
+## (f) Chain 97 infrastructure and prior art
+- Zama host contracts on 97 (VERIFIED: foundry/reference/chains-and-rpc.md; code present): ACL 0x9Adac873Ae2f737AF011f0778305Cff0B220ac36, FHEVMExecutor 0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08, InputVerifier 0xDd378841F0125656b97818d9d371e1027Df4c424, KMSVerifier 0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB.
+- ZamaBscConfig export in released @fhevm/solidity: UNVERIFIED.
+- BSC testnet RPC measured Dec 15 (VERIFIED): about 0.45s blocks; `eth_getLogs` disabled (-32005) on 4 of 6 official endpoints; bsc-prebsc-dataseed 5000-block cap; publicnode 10000 with address filter; a range past head returns an error, not `[]`. Design consequence: merchant and agent read own tx receipts or the vault's on-chain index, not wide `getLogs`.
+- Prior art (VERIFIED, repos read): MARC (github.com/Himess/marc-protocol): AI agent payment privacy, Sepolia, archived, 2-arg `setOperator`, no amount limits. KaJota AgentMandate (github.com/KaJota-inc/kajota-zama): encrypted cap clamped to 0, pool allowlist, velocity, expiry, kill switch; Sepolia; OZ 0.5.3 separate layer; targets pools, not merchants. Closest precedent. Differentiation: merchant-facing payment + delivery-gating receipt, BSC testnet, real registry token, PR #445-aligned semantics, honest leak budget.
+
+## Pitch corrections
+- Drop "silently" for merchants: the merchant decrypts `t = 0` and learns the payment failed; it never learns the cap or the remaining budget. Corrected line: "Overspending moves 0 with no revert; the merchant sees it was not paid and refuses delivery, but never learns the cap or what is left."
+- "Remaining budget" means a cumulative allowance decremented by the actual transferred amount `t` (not the requested amount), so an underfunded vault does not consume allowance.
+
+## Must-verify before building (UNVERIFIED only)
+| # | Item | How | When |
+|---|---|---|---|
+| 1 | cUSDCMock 0.5.x `_update` grants `allow(to)` and `allow(from)` on `transferred` | Source via Sourcify/BscScan alternative; else observe on 97 (recipient decrypts; vault uses `t`) | Dec 16 |
+| 2 | Vault can `FHE.allow(t, merchant/agent/owner)` and `FHE.sub(remaining, t)` | Forge test on a 0.5.3 mock, then `pay` tx on 97 | Dec 17-18 |
+| 3 | SDK `node()` live on 97 from our machine (encrypt, transfer, user-decrypt) | `scripts/spike.ts` (keys/faucet/mint need yes) | Dec 16 |
+| 4 | User-decrypt latency on 97 | Time 5+ decrypts in the spike | Dec 16 |
+| 5 | ZamaBscConfig exported in released @fhevm/solidity | Inspect installed package; else hardcode host addresses from (f) | Dec 15-16 |
+| 6 | USDCMock `mint` access control | Read-only `eth_call` simulation of `mint` from our address | Dec 15-16 |
+| 7 | BscScan verification of cUSDCMock impl source | Retry or alternate source; record result | Dec 16 |
+| 8 | @fhevm/forge supports `confidentialTransfer` to an external mock token | Minimal forge test | Dec 17 |
+| 9 | Real HCU numbers for `pay`, `setAgent`, `withdraw` | Forge (if reported) + tx status/gas on 97; record in HCU.md | Dec 18-Jan 7 |
+| 10 | Hackathon submission editability after first submit | Ask at office hours / rules page | Dec 22 |
