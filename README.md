@@ -6,6 +6,8 @@
 
 A limited-spender vault over a confidential stablecoin on BSC testnet, built on Zama FHEVM. The company funds a vault and sets an encrypted cap per agent. The agent pays merchants; an over-cap payment moves 0 and does not revert, so nobody can probe the cap.
 
+**Live app: https://spend-shame.vercel.app/** (BSC testnet, needs a browser wallet)
+
 </div>
 
 ## What it is
@@ -49,19 +51,24 @@ Chain: BSC testnet (97).
 | Owner decrypts vault balance = 520 via `allowOwnerBalance` | [allowOwnerBalance tx](https://testnet.bscscan.com/tx/0x90f644627b6e473cfe92466e8c62890f1a40866a2ab8ba63c952f64250d15d61) |
 | Underfunded case: cap 5000, pay 620 > balance 520 moves 0 (t == 0), remaining unchanged, merchant refuses | [setAgent tx](https://testnet.bscscan.com/tx/0xb498bf7892c93ba023973e49a86a3636b658300c8af17d6a686b2dc86f05ac9c), [pay tx](https://testnet.bscscan.com/tx/0x4ddd28476a94aa4d3b18acf4cc4dd157b6321153f92750b6a065bb405c5254c5) |
 | Stranger cannot decrypt | Refused live ("not entitled to decrypt"); see [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md) |
+| Current vault, e2e with the allowlist: allowRecipient, pay 40, over-cap pay 80 moves 0, underfunded moves 0 | [allowRecipient tx](https://testnet.bscscan.com/tx/0x98a0e3eabe4a5813f7ce7611d8887127732cd47af75ae219156c9d81a22d2294), [pay 40](https://testnet.bscscan.com/tx/0x49c8fd467f12b105f8ed78dd08aeede5ca75b7b9e0080d34d56ca0e89151a3ce), [pay 80](https://testnet.bscscan.com/tx/0x02e25af7b6188ef91007780ddbd9ffad1403d99739fb452bd2d9087f5cf1f1e5) |
 | Unit and attack tests | 19 forge tests in [test/SpendVault.t.sol](test/SpendVault.t.sol), against a local stand-in token |
-| Web app | Company console, merchant, public receipts, stranger demo (run locally, `npm run app`). Also has a Deploy vault button and a vault balance reveal; these compile and build but have not been exercised against chain 97 from the browser |
+| Web app | Hosted at https://spend-shame.vercel.app/ (HTTP 200, current bundle checked from outside). Pages: company console, agent, merchant, public receipts, stranger demo. Wallet flows on the hosted site have not been exercised yet |
 
 All hashes and the step-by-step table are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md). The kill-switch loop is reproducible with `scripts/e2e.ts`.
 
 ### Not done yet
-- No hosted app (local only) and no demo video.
+- No demo video.
+- The hosted app loads, but wallet flows (connect, encrypt, pay, decrypt) have not been exercised on it; the Deploy vault button, the Agent page and the allow/revoke merchant buttons are untested in a browser.
 - HCU is inferred, not measured (see [docs/HCU.md](docs/HCU.md)).
 - The first run's two payments (the first under-cap and over-cap rows above) carry cleartext memos; only the re-run uses a hashed memo.
 - The vault balance decrypt was shown live by script, but its grant goes stale after each transfer (the owner must call `allowOwnerBalance` again).
 - The in-app Deploy vault button exists but has not been used live; the deployed vault was deployed by script.
 - Not built: auditor view, per-merchant rate limit, OpenZeppelin-native limited-operator mode.
 - No security audit.
+
+## Live deployment
+The app is hosted on Vercel at https://spend-shame.vercel.app/ and talks to BSC testnet (chain 97) and Zama's testnet relayer from the browser. It defaults to the current vault above. Company, agent, merchant and stranger roles each need their own wallet; the merchant and public receipts pages only read.
 
 ## Trust and limitations
 - The vault holds funds. It is immutable and only the owner can withdraw, but it is **unaudited**.
