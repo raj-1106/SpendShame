@@ -7,6 +7,10 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      # This repo uses git's SHA-256 object format; actions/checkout otherwise inits a SHA-1 repo and
+      # fails with "couldn't find remote ref" (actions/checkout issue 1843).
+      GIT_DEFAULT_HASH: sha256
     steps:
       - uses: actions/checkout@v4
 
