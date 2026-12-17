@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatUnits, parseUnits, type Address, type Hex } from "viem";
 import { connect, decrypt, vaultAbi, DEFAULT_VAULT, type Session } from "./chain.ts";
-import { Activity, Btn, Field, addrLink, useActions } from "./ui.tsx";
+import { Activity, Btn, PageHeader, Field, addrLink, useActions } from "./ui.tsx";
 
 type Row = { id: bigint; agent: Address; t: bigint };
 
@@ -15,8 +15,7 @@ export function Merchant() {
 
   return (
     <section>
-      <h1>Merchant</h1>
-      <p className="lede">See what you were actually paid and whether to deliver. You never learn the agent's cap or remaining budget.</p>
+      <PageHeader title="Merchant" who="A merchant wallet: decrypts what it received and delivers only on full payment.">See what you were actually paid and whether to deliver. You never learn the agent's cap or remaining budget.</PageHeader>
       <div className="card">
         <h2>Connect and choose the order price</h2>
         <div className="row">

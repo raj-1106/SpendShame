@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { decodeEventLog, formatUnits, isAddress, keccak256, parseUnits, toHex, type Address, type Hex } from "viem";
 import { connect, decrypt, vaultAbi, DEFAULT_VAULT, type Session } from "./chain.ts";
-import { Activity, Btn, Field, addrLink, useActions } from "./ui.tsx";
+import { Activity, Btn, PageHeader, Field, addrLink, useActions } from "./ui.tsx";
 
 type Result = { id: bigint; merchant: Address; asked: bigint; sent: bigint; hash: Hex };
 
@@ -23,8 +23,7 @@ export function Agent() {
 
   return (
     <section>
-      <h1>Agent</h1>
-      <p className="lede">Connect the agent's wallet and pay a merchant. An over-cap payment does not fail: the transaction succeeds and moves 0. Only you (and the company and merchant) can see what actually moved.</p>
+      <PageHeader title="Agent" who="The AI agent's wallet: pays merchants within its encrypted cap and decrypts its own cap and remaining.">Connect the agent's wallet and pay a merchant. An over-cap payment does not fail: the transaction succeeds and moves 0. Only you (and the company and merchant) can see what actually moved.</PageHeader>
       <div className="card">
         <h2>Connect and pay</h2>
         <div className="row">

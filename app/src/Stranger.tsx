@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Address, Hex } from "viem";
 import { decrypt, publicClient, strangerSession, vaultAbi, DEFAULT_VAULT } from "./chain.ts";
-import { Activity, Btn, Field, useActions } from "./ui.tsx";
+import { Activity, Btn, PageHeader, Field, useActions } from "./ui.tsx";
 
 export function Stranger() {
   const [vault, setVault] = useState<Address>(DEFAULT_VAULT);
@@ -10,8 +10,7 @@ export function Stranger() {
   const { busy, feed, run } = useActions();
   return (
     <section>
-      <h1>Stranger demo</h1>
-      <p className="lede">A brand-new random key tries to read a real payment amount. Only the agent, the merchant and the company hold a decrypt grant, so the stranger should be refused.</p>
+      <PageHeader title="Stranger demo" who="Anyone, no wallet: tries to decrypt with a random key and gets refused.">A brand-new random key tries to read a real payment amount. Only the agent, the merchant and the company hold a decrypt grant, so the stranger should be refused.</PageHeader>
       <div className="card">
         <div className="row">
           <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />

@@ -30,6 +30,12 @@ A limited-spender vault over a confidential stablecoin on BSC testnet, built on 
 
 Live data on BSC testnet (chain 97), test accounts only.
 
+| Home (desktop) | Home (mobile, 375 px) |
+|---|---|
+| ![Home page, desktop](docs/screenshots/home-desktop.png) | ![Home page, mobile](docs/screenshots/home-mobile.png) |
+
+Home screenshots: rendered from the local production build with headless Edge, no wallet connected; the page shows static testnet evidence links.
+
 | Company console | Merchant page |
 |---|---|
 | ![Company console](docs/screenshots/company-console.png) | ![Merchant page](docs/screenshots/merchant.png) |
@@ -58,7 +64,7 @@ Chain: BSC testnet (97).
 | Current vault e2e, all checks PASS: pay 40 delivered, over-cap pay moves 0, underfunded moves 0 and freezes the pair, frozen in-cap pay moves 0, `setAgent` clears it and the next pay moves the full amount | [pay 40](https://testnet.bscscan.com/tx/0xcd5864dad3bcc27c2e958a09d5177eec8606da5c78830231132effc234b45794), [over-cap](https://testnet.bscscan.com/tx/0x15f370756a9b1168dfeed69639b0433443b4da68af0c4f7712a2ab85e76e19e6), [frozen in-cap](https://testnet.bscscan.com/tx/0x02e8e56fafd453e5fc64575e7039e1d3d1a0505cbef21da81e8f26611b2ba907), [after setAgent](https://testnet.bscscan.com/tx/0x77b77bbabfc99180ab58fc785fd171fa3a6b71c8b4682744163acde02619758c); 402 flow: [paid and redeemed](https://testnet.bscscan.com/tx/0xac09ae36fcd5c099364dbde07ab6e5360acc2c36e3bd5b939690e31413cac466) |
 | Unit and attack tests | 36 forge tests pass locally in [test/SpendVault.t.sol](test/SpendVault.t.sol), against a local stand-in token and mock FHEVM (they cover the freeze, epoch clearing and two-step ownership). A manual check of 6 mutations (drop the epoch compare, no epoch bump, drop the non-zero-amount check, drop the old-flag `or`, the old `not(inCap)` condition, a merchant ACL grant on the flag) found each caught by at least one test |
 | 402 merchant server and scripted agent (runs locally, not hosted; `scripts/e2e402.ts` ran against chain 97, 6 txs, all checks passed) | [merchant/server.ts](merchant/server.ts) answers 402 with an x402-style custom scheme (`confidential-exact`) and redeems on a receipt check; [agent/loop.ts](agent/loop.ts) drives it. `npx tsx merchant/decide.test.ts` and `npx tsx merchant/server.test.ts` (no chain, throwaway env; run from a directory without a `.env`) pass locally; the RPC is unreachable in that test, so the 200 path is exercised only by `scripts/e2e402.ts` on chain 97 |
-| Web app | Hosted at https://spend-shame.vercel.app/ (HTTP 200, current bundle checked from outside). Pages: company console, agent, merchant, public receipts, stranger demo. Wallet flows on the hosted site have not been exercised yet |
+| Web app | Hosted at https://spend-shame.vercel.app/ (HTTP 200, current bundle checked from outside). Pages: home (landing page: flow, who-can-see-what, evidence links, limits; the default route), company console, agent, merchant, public receipts, stranger demo, linked from a tab nav. Wallet flows on the hosted site have not been exercised yet |
 
 All hashes and the step-by-step table are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md). The rows for earlier vaults came from earlier versions of `scripts/e2e.ts` (see DEPLOYMENTS). The current `scripts/e2e.ts` (13 txs) and `scripts/e2e402.ts` (6 txs) both ran on the current vault and every check passed; the freeze sequence there is the on-chain evidence for the freeze.
 
@@ -84,7 +90,7 @@ The app is hosted on Vercel at https://spend-shame.vercel.app/ and talks to BSC 
 - The vault holds funds. It is immutable and only the owner can withdraw, but it is **unaudited**.
 - cUSDCMock is a proxy that Zama's owner can upgrade or pause; a pause blocks all payments.
 - Addresses, timing, payment count and the agent-to-merchant graph are public. Expiry and active flag are cleartext.
-- Merchants learn one bit per payment (paid or refused). An agent that stops paying a merchant also leaks. A merchant cannot tell an over-cap refusal from an underfunded vault (both decrypt to 0 and both freeze), and it can infer it is frozen when later payments also move 0. The freeze bounds balance probing to one zero result per merchant per epoch but does not eliminate it. An underfunded vault freezes every merchant it fails to pay until the owner calls `setAgent`. `setAgent` calls are public, so observers see that an agent was re-capped, not why. Local source only, not deployed.
+- Merchants learn one bit per payment (paid or refused). An agent that stops paying a merchant also leaks. A merchant cannot tell an over-cap refusal from an underfunded vault (both decrypt to 0 and both freeze), and it can infer it is frozen when later payments also move 0. The freeze bounds balance probing to one zero result per merchant per epoch but does not eliminate it. An underfunded vault freezes every merchant it fails to pay until the owner calls `setAgent`. `setAgent` calls are public, so observers see that an agent was re-capped, not why. Deployed on the current vault and exercised on chain 97 (see DEPLOYMENTS).
 - If the relayer or KMS is down, payments still execute but nobody can decrypt, so delivery stalls.
 
 Details: [docs/CONFIDENTIALITY.md](docs/CONFIDENTIALITY.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).

@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Address } from "viem";
 
 export const EXPLORER = "https://testnet.bscscan.com";
@@ -13,6 +13,36 @@ export function Btn(p: { onClick: () => void; busy?: boolean; disabled?: boolean
       {p.busy && <span className="spin" aria-hidden />}
       {p.children}
     </button>
+  );
+}
+
+export function PageHeader({ title, who, children }: { title: string; who: string; children: ReactNode }) {
+  return (
+    <header className="page-head">
+      <h1>{title}</h1>
+      <p className="lede">{children}</p>
+      <p className="who"><b>Who uses this page:</b> {who}</p>
+    </header>
+  );
+}
+
+/** Read-only wallet indicator: eth_accounts only, never prompts a connection. */
+export function WalletBadge() {
+  const eth = (window as unknown as { ethereum?: any }).ethereum;
+  const [addr, setAddr] = useState<string>();
+  useEffect(() => {
+    if (!eth?.request) return;
+    const set = (a: unknown) => setAddr(Array.isArray(a) && typeof a[0] === "string" ? a[0] : undefined);
+    Promise.resolve(eth.request({ method: "eth_accounts" })).then(set, () => setAddr(undefined));
+    eth.on?.("accountsChanged", set);
+    return () => eth.removeListener?.("accountsChanged", set);
+  }, [eth]);
+  return (
+    <div aria-live="polite">
+      {!eth ? <span className="chip mute">No wallet</span>
+        : addr ? <span className="chip ok mono" title={addr}>Wallet {short(addr)}</span>
+        : <span className="chip mute">Wallet not connected</span>}
+    </div>
   );
 }
 

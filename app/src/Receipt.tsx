@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Address, Hex } from "viem";
 import { publicClient, vaultAbi, DEFAULT_VAULT } from "./chain.ts";
-import { Activity, Btn, Field, addrLink, useActions } from "./ui.tsx";
+import { Activity, Btn, PageHeader, Field, addrLink, useActions } from "./ui.tsx";
 
 type Row = { id: number; agent: Address; merchant: Address; block: bigint; memo: Hex };
 
@@ -11,8 +11,7 @@ export function Receipt() {
   const { busy, feed, run } = useActions();
   return (
     <section>
-      <h1>Public receipts</h1>
-      <p className="lede">Anyone can verify that payments happened: who paid whom, when, and an order hash. Amounts, caps and balances stay encrypted.</p>
+      <PageHeader title="Public receipts" who="Anyone, no wallet: sees what is public on-chain, with values still encrypted.">Anyone can verify that payments happened: who paid whom, when, and an order hash. Amounts, caps and balances stay encrypted.</PageHeader>
       <div className="card">
         <div className="row">
           <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />

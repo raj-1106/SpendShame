@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { formatUnits, isAddress, parseAbi, parseUnits, type Address, type Hex } from "viem";
 import { connect, decrypt, vaultAbi, CUSDC, DEFAULT_VAULT, type Session } from "./chain.ts";
-import { Activity, Btn, Field, addrLink, useActions } from "./ui.tsx";
+import { Activity, Btn, Field, PageHeader, WalletBadge, addrLink, useActions } from "./ui.tsx";
+import { Home } from "./Home.tsx";
 import { Merchant } from "./Merchant.tsx";
 import { Receipt } from "./Receipt.tsx";
 import { Stranger } from "./Stranger.tsx";
@@ -46,8 +47,7 @@ function Company() {
 
   return (
     <section>
-      <h1>Company console</h1>
-      <p className="lede">Fund a vault, give an AI agent an encrypted spend cap, and watch what it pays. Caps and amounts are encrypted on chain; only you, the agent and the paid merchant can decrypt them.</p>
+      <PageHeader title="Company console" who="The vault owner, with the owner wallet: sets agent caps, funds the vault, reads what was spent.">Fund a vault, give an AI agent an encrypted spend cap, and watch what it pays. Caps and amounts are encrypted on chain; only you and the agent can decrypt the cap and remaining budget; a merchant can decrypt only what it was paid.</PageHeader>
 
       <div className="card">
         <h2><span className="step">1</span> Connect</h2>
@@ -176,31 +176,34 @@ function Company() {
   );
 }
 
-const pages = { company: Company, agent: Agent, merchant: Merchant, receipts: Receipt, stranger: Stranger } as const;
+const pages = { home: Home, company: Company, agent: Agent, merchant: Merchant, receipts: Receipt, stranger: Stranger } as const;
 type Page = keyof typeof pages;
-const labels: Record<Page, string> = { company: "Company", agent: "Agent", merchant: "Merchant", receipts: "Public receipts", stranger: "Stranger demo" };
+const labels: Record<Page, string> = { home: "Home", company: "Company", agent: "Agent", merchant: "Merchant", receipts: "Public receipts", stranger: "Stranger demo" };
 
 export function App() {
   const initial = location.hash.slice(1) as Page;
-  const [page, setPage] = useState<Page>(Object.hasOwn(pages, initial) ? initial : "company");
+  const [page, setPage] = useState<Page>(Object.hasOwn(pages, initial) ? initial : "home");
   const go = (p: Page) => { location.hash = p; setPage(p); };
   useEffect(() => {
-    const onHash = () => { const h = location.hash.slice(1); if (Object.hasOwn(pages, h)) setPage(h as Page); };
+    const onHash = () => { const h = location.hash.slice(1); setPage(Object.hasOwn(pages, h) ? (h as Page) : "home"); };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [page]);
   const Active = pages[page];
   return (
     <div className="shell">
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
       <header className="top">
-        <div className="brand">SpendShame<small>confidential agent spend limits · BSC testnet</small></div>
+        <a className="brand" href="#home">SpendShame<small>BSC testnet · Zama FHEVM</small></a>
+        <WalletBadge />
       </header>
       <nav className="tabs" aria-label="Sections">
         {(Object.keys(pages) as Page[]).map((p) => (
           <button key={p} onClick={() => go(p)} aria-current={p === page ? "page" : undefined}>{labels[p]}</button>
         ))}
       </nav>
-      <main><Active /></main>
+      <main id="main" tabIndex={-1}><Active /></main>
     </div>
   );
 }
