@@ -8,7 +8,7 @@ import { vaultAbi } from "../../scripts/lib/vault.ts";
 
 export { vaultAbi };
 export const CUSDC = "0xbD875FBC6048461f703691793049Da082CeF9e78" as Address;
-export const DEFAULT_VAULT = "0x4300e9de784932d7fd1ee9d99d05bd757be137a9" as Address;
+export const DEFAULT_VAULT = "0x5e574a87c317613aa0ec1d3883f09324129f1dd9" as Address;
 const RPC = "https://bsc-testnet.bnbchain.org";
 
 export const publicClient = createPublicClient({ chain: viemBsc, transport: http(RPC) });

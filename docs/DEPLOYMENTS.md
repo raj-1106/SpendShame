@@ -46,3 +46,39 @@ Note: payments #0 and #1 above were sent with a cleartext padded memo (`order-1`
 | 6 pay 620 (> vault balance 520) | 0x4ddd28476a94aa4d3b18acf4cc4dd157b6321153f92750b6a065bb405c5254c5 | paymentId 4; success, t == 0, remaining unchanged (5000), merchant refuses |
 
 The balance assertion in the first run of this block was wrong (assumed <= 500) and was corrected; the 520 figure matches the funding history.
+
+## Fresh vault for the hosted demo, 2026-12-16 (hashed memos only)
+Vault `0xca0075c56697faa5584d5e328d48bbfe19cd23d5`, owner = company key, token = cUSDCMock. The earlier vault `0x4300e9de…37a9` has two cleartext memos (#0, #1), so the app now defaults to this one.
+
+| Step | Tx | Observed |
+|---|---|---|
+| Deploy | 0x54aa508cd0cbdfc7af20edb91a2ca1837207153a362fa0cf697d8abaf64a3021 | block 148848299, success |
+| Fund 300 | 0xecfeee95febf953f6ea9b4a0a4d393305397d5ad3cea6385f2f65b15ad2e7625 | plain confidentialTransfer |
+| 1 setAgent (cap 100) | 0xb9c8333f75bb12cfefae3142495db8072bfbc3e2d9ee9c0ae2463db06dcdcbcb | agent decrypts cap |
+| 2 pay 40 | 0xbc7087bb585d3e13fa10d481af443eb1f93c29bec8dd6983e3b13243934317be | paymentId 0; t == 40; remaining 60 |
+| 3 pay 80 (over cap) | 0x0da1dff8eb7a297067b2a0f8af20db7300d1bfbd64fc384340d6234b091260b0 | paymentId 1; no revert, t == 0, merchant refuses |
+| Stranger | n/a | not entitled to decrypt |
+| 5 allowOwnerBalance | 0xff0cd6a45e1b37f2ee25a9d22a839f6bddae81d6bf666dc0145e0ba84f1efd29 | vault balance 260 (300 - 40) |
+| 6 setAgent (cap 5000) | 0xc6056c51ef1c1bd3179880f06c2d8874da6ac3ebf00110d5100552dbb247fa47 | |
+| 6 pay > balance | 0x0a7fbfa29403087d095c7d02784c26151357bcda369b413968fcafe01475d32c | paymentId 2; t == 0, remaining unchanged (5000) |
+
+All e2e checks PASS. Agent now has cap 5000 and the vault holds 260 cUSDC.
+
+## Vault with recipient allowlist, 2026-12-16 (current)
+Vault `0x5e574a87c317613aa0ec1d3883f09324129f1dd9`, owner = company key. `pay` reverts with `RecipientNotAllowed` unless the owner called `allowRecipient(agent, recipient)`. The vault above (`0xca0075c5…23d5`, no allowlist) is superseded; its balance (260 cUSDC) was not withdrawn.
+
+| Step | Tx | Observed |
+|---|---|---|
+| Deploy | 0x684e0a8c17056c94cb807b573c22bec8d44cef881e7692474575848c72697a36 | block 148853615, success |
+| Fund 100 | 0x2560a6ced31677e63cb414a96ad02b1e32b3efd715b62735eefa539650a32751 | plain confidentialTransfer |
+| 1 setAgent (cap 100) | 0x12153103349d72760f91836e58f6bbb1e2a207b6c49cc03376078c14f7ad4704 | agent decrypts cap |
+| 1b allowRecipient (merchant) | 0x98a0e3eabe4a5813f7ce7611d8887127732cd47af75ae219156c9d81a22d2294 | success |
+| 1b pay to an unlisted address | n/a | rejected at gas estimation, no transaction sent |
+| 2 pay 40 | 0x49c8fd467f12b105f8ed78dd08aeede5ca75b7b9e0080d34d56ca0e89151a3ce | paymentId 0; t == 40; remaining 60 |
+| 3 pay 80 (over cap) | 0x02e25af7b6188ef91007780ddbd9ffad1403d99739fb452bd2d9087f5cf1f1e5 | paymentId 1; no revert, t == 0, merchant refuses |
+| Stranger | n/a | not entitled to decrypt |
+| 5 allowOwnerBalance | 0xd5231f06ad40524d08cc68e48bb46a57f66cc1117dd336673a939f7e5ebb36b1 | vault balance 60 (100 - 40) |
+| 6 setAgent (cap 5000) | 0x89afff87715bd94137eb70c8eb7c69420a65939e8c659bf56850081c1d8df78e | |
+| 6 pay > balance | 0x484ed1a80cea49bd72f540cb9d584a311b6710c0ac8fa669ce006ee869b2f2dd | paymentId 2; t == 0, remaining unchanged (5000) |
+
+All e2e checks PASS. forge: 19 tests pass; removing the allowlist check makes the 2 new revert tests fail.

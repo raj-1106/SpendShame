@@ -38,6 +38,8 @@ contract SpendVaultTest is TestFhevm {
         (externalEuint64 h, bytes memory p) = encryptUint64(cap, address(vault), company.addr);
         vm.prank(company.addr);
         vault.setAgent(a.addr, h, p, until);
+        vm.prank(company.addr);
+        vault.allowRecipient(a.addr, merchant.addr);
     }
 
     function _pay(Account memory a, uint64 amt) internal returns (uint256 id) {
@@ -207,5 +209,50 @@ contract SpendVaultTest is TestFhevm {
         assertEq(pm.agent, agent.addr);
         assertEq(pm.merchant, merchant.addr);
         assertEq(pm.memo, MEMO);
+    }
+
+    // recipient allowlist
+    function test_unlistedRecipientReverts() public {
+        _setAgent(agent, 100, UNTIL);
+        (externalEuint64 h, bytes memory p) = encryptUint64(10, address(vault), agent.addr);
+        vm.prank(agent.addr);
+        vm.expectRevert(SpendVault.RecipientNotAllowed.selector);
+        vault.pay(stranger.addr, h, p, MEMO);
+    }
+
+    function test_revokeRecipientIsInstant() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 10);
+        vm.prank(company.addr);
+        vault.revokeRecipient(agent.addr, merchant.addr);
+        (externalEuint64 h, bytes memory p) = encryptUint64(10, address(vault), agent.addr);
+        vm.prank(agent.addr);
+        vm.expectRevert(SpendVault.RecipientNotAllowed.selector);
+        vault.pay(merchant.addr, h, p, MEMO);
+    }
+
+    function test_allowlistIsPerAgent() public {
+        _setAgent(agent, 100, UNTIL);
+        _setAgent(agent2, 100, UNTIL);
+        vm.prank(company.addr);
+        vault.revokeRecipient(agent.addr, merchant.addr);
+        assertFalse(vault.isAllowedRecipient(agent.addr, merchant.addr));
+        assertTrue(vault.isAllowedRecipient(agent2.addr, merchant.addr));
+        _pay(agent2, 10);
+    }
+
+    function test_allowlistOwnerOnlyAndBadRecipients() public {
+        vm.prank(agent.addr);
+        vm.expectRevert(SpendVault.NotOwner.selector);
+        vault.allowRecipient(agent.addr, agent.addr);
+        vm.prank(agent.addr);
+        vm.expectRevert(SpendVault.NotOwner.selector);
+        vault.revokeRecipient(agent.addr, merchant.addr);
+        vm.startPrank(company.addr);
+        vm.expectRevert(SpendVault.BadRecipient.selector);
+        vault.allowRecipient(agent.addr, address(0));
+        vm.expectRevert(SpendVault.BadRecipient.selector);
+        vault.allowRecipient(agent.addr, agent.addr);
+        vm.stopPrank();
     }
 }

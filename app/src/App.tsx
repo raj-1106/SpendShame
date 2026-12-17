@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { formatUnits, parseAbi, parseUnits, type Address, type Hex } from "viem";
+import { formatUnits, isAddress, parseAbi, parseUnits, type Address, type Hex } from "viem";
 import { connect, decrypt, vaultAbi, CUSDC, DEFAULT_VAULT, type Session } from "./chain.ts";
 import { Activity, Btn, Field, addrLink, useActions } from "./ui.tsx";
 import { Merchant } from "./Merchant.tsx";
 import { Receipt } from "./Receipt.tsx";
 import { Stranger } from "./Stranger.tsx";
+import { Agent } from "./Agent.tsx";
 import artifact from "./SpendVault.artifact.json" with { type: "json" };
 
 const fmt = (v: bigint) => formatUnits(v, 6);
@@ -20,6 +21,7 @@ function Company() {
   const [agent, setAgent] = useState("");
   const [cap, setCap] = useState("100");
   const [days, setDays] = useState("7");
+  const [recipient, setRecipient] = useState("");
   const [fund, setFund] = useState("100");
   const [status, setStatus] = useState<{ active: boolean; until: number; remaining: string }>();
   const [rows, setRows] = useState<Row[]>();
@@ -35,7 +37,7 @@ function Company() {
   }, [s, vault]);
   const isOwner = !!s && !!owner && s.account.toLowerCase() === owner.toLowerCase();
   const need = () => { if (!s) throw new Error("connect a wallet first"); return s; };
-  const write = async (fn: "setAgent" | "revokeAgent" | "allowOwnerBalance", args: unknown[]) => {
+  const write = async (fn: "setAgent" | "revokeAgent" | "allowOwnerBalance" | "allowRecipient" | "revokeRecipient", args: unknown[]) => {
     const c = need();
     const hash = await c.walletClient.writeContract({ address: vault, abi: vaultAbi, functionName: fn, args } as never);
     await c.publicClient.waitForTransactionReceipt({ hash });
@@ -113,6 +115,12 @@ function Company() {
           })}>Set encrypted cap</Btn>
           <Btn kind="danger" disabled={!s || !agent} busy={busy.revoke} onClick={run("revoke", () => write("revokeAgent", [agent]))}>Revoke agent</Btn>
         </div>
+        <p className="hint" style={{ marginTop: 16 }}>The agent can only pay merchants you allow. Allowing and revoking take effect immediately.</p>
+        <div className="row">
+          <Field grow mono label="Allowed merchant" placeholder="0x…" value={recipient} onChange={setRecipient} />
+          <Btn kind="primary" disabled={!s || !agent || !isAddress(recipient)} busy={busy.allow} onClick={run("allow", () => write("allowRecipient", [agent, recipient]))}>Allow merchant</Btn>
+          <Btn kind="danger" disabled={!s || !agent || !isAddress(recipient)} busy={busy.unallow} onClick={run("unallow", () => write("revokeRecipient", [agent, recipient]))}>Revoke merchant</Btn>
+        </div>
       </div>
 
       <div className="card">
@@ -168,9 +176,9 @@ function Company() {
   );
 }
 
-const pages = { company: Company, merchant: Merchant, receipts: Receipt, stranger: Stranger } as const;
+const pages = { company: Company, agent: Agent, merchant: Merchant, receipts: Receipt, stranger: Stranger } as const;
 type Page = keyof typeof pages;
-const labels: Record<Page, string> = { company: "Company", merchant: "Merchant", receipts: "Public receipts", stranger: "Stranger demo" };
+const labels: Record<Page, string> = { company: "Company", agent: "Agent", merchant: "Merchant", receipts: "Public receipts", stranger: "Stranger demo" };
 
 export function App() {
   const initial = location.hash.slice(1) as Page;

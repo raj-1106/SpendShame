@@ -7,7 +7,8 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 
 /// @notice Limited-spender vault over a confidential ERC-7984 token. The company funds it; each agent has an
 /// encrypted cumulative `remaining`. An over-cap payment transfers 0 and does not revert, so reverts cannot be
-/// used to probe the cap. Unaudited.
+/// used to probe the cap. Each agent may only pay recipients the owner allowlisted, so a hijacked agent cannot
+/// send its budget to a wallet of its own choosing. Unaudited.
 contract SpendVault is ZamaBscConfig {
     struct Agent {
         uint48 until;
@@ -30,9 +31,12 @@ contract SpendVault is ZamaBscConfig {
     Payment[] private _payments;
     mapping(address => uint256[]) private _byMerchant;
     mapping(address => uint256[]) private _byAgent;
+    mapping(address => mapping(address => bool)) public isAllowedRecipient;
 
     event AgentSet(address indexed agent, uint48 until, euint64 remaining);
     event AgentRevoked(address indexed agent);
+    event RecipientAllowed(address indexed agent, address indexed recipient);
+    event RecipientRevoked(address indexed agent, address indexed recipient);
     event Paid(
         uint256 indexed paymentId,
         address indexed agent,
@@ -44,6 +48,8 @@ contract SpendVault is ZamaBscConfig {
     error NotOwner();
     error AgentNotActive();
     error AgentExpired();
+    error BadRecipient();
+    error RecipientNotAllowed();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -70,6 +76,18 @@ contract SpendVault is ZamaBscConfig {
         emit AgentRevoked(agent);
     }
 
+    /// @dev Cleartext on purpose: recipients are public anyway, and a cleartext check reverts before any FHE work.
+    function allowRecipient(address agent, address recipient) external onlyOwner {
+        if (recipient == address(0) || recipient == agent) revert BadRecipient();
+        isAllowedRecipient[agent][recipient] = true;
+        emit RecipientAllowed(agent, recipient);
+    }
+
+    function revokeRecipient(address agent, address recipient) external onlyOwner {
+        isAllowedRecipient[agent][recipient] = false;
+        emit RecipientRevoked(agent, recipient);
+    }
+
     function pay(address merchant, externalEuint64 amount, bytes calldata proof, bytes32 memo)
         external
         returns (uint256 paymentId)
@@ -77,6 +95,7 @@ contract SpendVault is ZamaBscConfig {
         Agent storage ag = _agents[msg.sender];
         if (!ag.active) revert AgentNotActive();
         if (block.timestamp > ag.until) revert AgentExpired();
+        if (!isAllowedRecipient[msg.sender][merchant]) revert RecipientNotAllowed();
 
         euint64 a = FHE.fromExternal(amount, proof);
         euint64 send = FHE.select(FHE.le(a, ag.remaining), a, FHE.asEuint64(0));

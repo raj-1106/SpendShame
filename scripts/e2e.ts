@@ -37,6 +37,16 @@ async function main() {
   check("1 setAgent succeeded", setRc.status === "success");
   check("1 agent decrypts its cap", (await myRemaining()) === CAP);
 
+  // 1b. recipient allowlist: owner allows the merchant; an unlisted address is refused before any FHE work
+  const allowTx = await company.walletClient.writeContract({
+    address: VAULT, abi: vaultAbi, functionName: "allowRecipient", args: [agentAddr, merchantAddr],
+  });
+  console.log("1b allowRecipient tx:", allowTx);
+  check("1b allowRecipient succeeded", (await company.publicClient.waitForTransactionReceipt({ hash: allowTx })).status === "success");
+  let unlistedRejected = false;
+  try { await pay(company.account.address, PRICE1, memo("blocked")); } catch { unlistedRejected = true; }
+  check("1b pay to an unlisted recipient is rejected", unlistedRejected);
+
   // 2. pay under the cap
   const p1 = await pay(merchantAddr, PRICE1, memo("order-1"));
   console.log("2 pay(40) tx:", p1.hash, "paymentId", p1.paymentId);

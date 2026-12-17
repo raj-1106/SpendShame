@@ -40,7 +40,7 @@ Chain: BSC testnet (97).
 
 | Piece | Evidence |
 |---|---|
-| SpendVault deployed | [0x4300e9de784932d7fd1ee9d99d05bd757be137a9](https://testnet.bscscan.com/address/0x4300e9de784932d7fd1ee9d99d05bd757be137a9), deploy tx [0xca84ef…6a55](https://testnet.bscscan.com/tx/0xca84efef41301ed5d739ba7d9416bdaa46cac57be5a3c83e45040316e24d6a55) |
+| SpendVault deployed (current: hashed memos, recipient allowlist) | [0x5e574a87c317613aa0ec1d3883f09324129f1dd9](https://testnet.bscscan.com/address/0x5e574a87c317613aa0ec1d3883f09324129f1dd9), deploy tx [0x684e0a…6a36](https://testnet.bscscan.com/tx/0x684e0a8c17056c94cb807b573c22bec8d44cef881e7692474575848c72697a36), with a per-agent recipient allowlist. Earlier vaults without the allowlist are kept in [DEPLOYMENTS](docs/DEPLOYMENTS.md) |
 | Real registry token | cUSDCMock [0xbD875F…9e78](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
 | Encrypted cap set | [setAgent tx](https://testnet.bscscan.com/tx/0x51ffab7b29bdcf96ab2fec8c1d18ffc26e997d900c5bf8456ff943389552a526) |
 | Under-cap payment: merchant decrypts 40, delivers | [pay tx](https://testnet.bscscan.com/tx/0x2cdc1aafda46bc9d1d7f4e48e9f866d4adcdc3e5281072e92f9596c8e69430e6) |
@@ -49,7 +49,7 @@ Chain: BSC testnet (97).
 | Owner decrypts vault balance = 520 via `allowOwnerBalance` | [allowOwnerBalance tx](https://testnet.bscscan.com/tx/0x90f644627b6e473cfe92466e8c62890f1a40866a2ab8ba63c952f64250d15d61) |
 | Underfunded case: cap 5000, pay 620 > balance 520 moves 0 (t == 0), remaining unchanged, merchant refuses | [setAgent tx](https://testnet.bscscan.com/tx/0xb498bf7892c93ba023973e49a86a3636b658300c8af17d6a686b2dc86f05ac9c), [pay tx](https://testnet.bscscan.com/tx/0x4ddd28476a94aa4d3b18acf4cc4dd157b6321153f92750b6a065bb405c5254c5) |
 | Stranger cannot decrypt | Refused live ("not entitled to decrypt"); see [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md) |
-| Unit and attack tests | 15 forge tests in [test/SpendVault.t.sol](test/SpendVault.t.sol), against a local stand-in token |
+| Unit and attack tests | 19 forge tests in [test/SpendVault.t.sol](test/SpendVault.t.sol), against a local stand-in token |
 | Web app | Company console, merchant, public receipts, stranger demo (run locally, `npm run app`). Also has a Deploy vault button and a vault balance reveal; these compile and build but have not been exercised against chain 97 from the browser |
 
 All hashes and the step-by-step table are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md). The kill-switch loop is reproducible with `scripts/e2e.ts`.
@@ -61,7 +61,7 @@ All hashes and the step-by-step table are in [docs/DEPLOYMENTS.md](docs/DEPLOYME
 - The vault balance decrypt was shown live by script, but its grant goes stale after each transfer (the owner must call `allowOwnerBalance` again).
 - The in-app Deploy vault button exists but has not been used live; the deployed vault was deployed by script.
 - Not built: auditor view, per-merchant rate limit, OpenZeppelin-native limited-operator mode.
-- No security audit; no LICENSE file yet.
+- No security audit.
 
 ## Trust and limitations
 - The vault holds funds. It is immutable and only the owner can withdraw, but it is **unaudited**.
@@ -85,7 +85,7 @@ Requires Node 22+ and [Foundry](https://getfoundry.sh).
 ```bash
 npm install
 forge soldeer install
-forge test                      # 15 tests, local cleartext stack
+forge test                      # 19 tests, local cleartext stack
 cp .env.example .env            # fill RPC URL and three testnet keys
 npx tsx scripts/fund.ts 1000    # mint USDCMock + wrap to cUSDCMock (company key)
 npx tsx scripts/deploy.ts       # deploy SpendVault (set SPEND_VAULT in .env)
@@ -102,4 +102,4 @@ Use testnet-only keys. `.env` is gitignored.
 - [DEPLOYMENTS](docs/DEPLOYMENTS.md) · [HCU](docs/HCU.md) · [MAINNET](docs/MAINNET.md)
 
 ## License
-`contracts/SpendVault.sol` carries the SPDX identifier BSD-3-Clause-Clear. There is no top-level LICENSE file yet.
+The Clear BSD License (BSD-3-Clause-Clear), see [LICENSE](LICENSE). It matches the SPDX identifier in `contracts/SpendVault.sol`.
