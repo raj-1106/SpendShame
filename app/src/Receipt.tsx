@@ -10,9 +10,9 @@ export function Receipt() {
   const [rows, setRows] = useState<Row[]>();
   const { busy, feed, run } = useActions();
   return (
-    <section>
-      <PageHeader title="Public receipts" who="Anyone, no wallet: sees what is public on-chain, with values still encrypted.">Anyone can verify that payments happened: who paid whom, when, and an order hash. Amounts, caps and balances stay encrypted.</PageHeader>
-      <div className="card">
+    <section className="page">
+      <PageHeader title="Public receipts" who="Anyone, no wallet. Shows what is public on chain; values stay encrypted.">Anyone can check that payments happened: who paid whom, in which block, and the order hash. Amounts, caps and balances stay encrypted.</PageHeader>
+      <div className="sheet">
         <div className="row">
           <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />
           <Btn kind="primary" busy={busy.load} onClick={run("load", async () => {
@@ -34,13 +34,13 @@ export function Receipt() {
         </div>
       </div>
       {rows && (
-        <div className="card">
+        <div className="sheet">
           {rows.length === 0 ? <p className="empty">No payments yet.</p> : (
-            <div className="scroll"><table>
-              <thead><tr><th scope="col">#</th><th scope="col">Agent</th><th scope="col">Merchant</th><th scope="col">Block</th><th scope="col">Order hash</th><th scope="col">Amount</th></tr></thead>
-              <tbody>{rows.map((r) => (
-                <tr key={r.id}><td>{r.id}</td><td>{addrLink(r.agent)}</td><td>{addrLink(r.merchant)}</td><td>{String(r.block)}</td>
-                  <td className="mono">{r.memo.slice(0, 10)}…</td><td><span className="chip mute">🔒 encrypted</span></td></tr>
+            <div className="scroll"><table className="ledger" role="table">
+              <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">#</th><th role="columnheader" scope="col">Agent</th><th role="columnheader" scope="col">Merchant</th><th role="columnheader" scope="col" className="num">Block</th><th role="columnheader" scope="col">Order hash</th><th role="columnheader" scope="col">Amount</th></tr></thead>
+              <tbody role="rowgroup">{rows.map((r) => (
+                <tr role="row" key={r.id}><td role="cell" data-label="#">{r.id}</td><td role="cell" data-label="Agent">{addrLink(r.agent)}</td><td role="cell" data-label="Merchant">{addrLink(r.merchant)}</td><td role="cell" data-label="Block" className="num">{String(r.block)}</td>
+                  <td role="cell" data-label="Order hash" className="mono">{r.memo.slice(0, 10)}…</td><td role="cell" data-label="Amount"><span className="redact-wrap"><span className="redact" aria-hidden="true" /><span className="sr">encrypted</span></span></td></tr>
               ))}</tbody>
             </table></div>
           )}

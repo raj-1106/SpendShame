@@ -9,9 +9,9 @@ export function Stranger() {
   const [out, setOut] = useState<{ who: string; ok: boolean; text: string }>();
   const { busy, feed, run } = useActions();
   return (
-    <section>
-      <PageHeader title="Stranger demo" who="Anyone, no wallet: tries to decrypt with a random key and gets refused.">A brand-new random key tries to read a real payment amount. Only the agent, the merchant and the company hold a decrypt grant, so the stranger should be refused.</PageHeader>
-      <div className="card">
+    <section className="page">
+      <PageHeader title="Stranger demo" who="Anyone, no wallet: tries to decrypt with a random key and gets refused.">A brand-new random key tries to read a real payment amount. Only the agent, the merchant and the company have a decrypt grant, so the stranger should be refused.</PageHeader>
+      <div className="sheet">
         <div className="row">
           <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />
           <Field label="Payment #" value={id} onChange={setId} />

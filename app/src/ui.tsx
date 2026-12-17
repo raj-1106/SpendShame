@@ -9,7 +9,7 @@ export const addrLink = (a: Address) => (
 
 export function Btn(p: { onClick: () => void; busy?: boolean; disabled?: boolean; kind?: "primary" | "danger"; children: ReactNode }) {
   return (
-    <button className={`btn ${p.kind ?? ""}`} onClick={p.onClick} disabled={p.disabled || p.busy}>
+    <button className={`btn ${p.kind ?? ""}`} onClick={p.onClick} disabled={p.disabled || p.busy} aria-busy={p.busy}>
       {p.busy && <span className="spin" aria-hidden />}
       {p.children}
     </button>
@@ -21,7 +21,7 @@ export function PageHeader({ title, who, children }: { title: string; who: strin
     <header className="page-head">
       <h1>{title}</h1>
       <p className="lede">{children}</p>
-      <p className="who"><b>Who uses this page:</b> {who}</p>
+      <p className="who"><span className="who-label">Who uses this page</span> {who}</p>
     </header>
   );
 }
@@ -39,9 +39,9 @@ export function WalletBadge() {
   }, [eth]);
   return (
     <div aria-live="polite">
-      {!eth ? <span className="chip mute">No wallet</span>
-        : addr ? <span className="chip ok mono" title={addr}>Wallet {short(addr)}</span>
-        : <span className="chip mute">Wallet not connected</span>}
+      {!eth ? <span className="wallet">No wallet</span>
+        : addr ? <span className="wallet on" title={addr}>Wallet {short(addr)}</span>
+        : <span className="wallet">Wallet not connected</span>}
     </div>
   );
 }
@@ -75,16 +75,16 @@ export function Activity({ feed }: { feed: { text: string; err?: boolean; tx?: s
   return (
     <div aria-live="polite">
       {feed.length > 0 && (
-        <div className="card">
-          <h2>Activity</h2>
-          <ul className="activity">
+        <section className="tape">
+          <h2>Activity log</h2>
+          <ul className="tape-list">
             {feed.map((f, i) => (
               <li key={i} className={f.err ? "err" : ""} role={f.err ? "alert" : undefined}>
-                {f.text} {f.tx && <a href={`${EXPLORER}/tx/${f.tx}`} target="_blank" rel="noreferrer">view tx ↗</a>}
+                {f.text} {f.tx && <a href={`${EXPLORER}/tx/${f.tx}`} target="_blank" rel="noreferrer">view tx</a>}
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
     </div>
   );

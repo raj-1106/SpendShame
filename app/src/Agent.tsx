@@ -22,20 +22,20 @@ export function Agent() {
   };
 
   return (
-    <section>
-      <PageHeader title="Agent" who="The AI agent's wallet: pays merchants within its encrypted cap and decrypts its own cap and remaining.">Connect the agent's wallet and pay a merchant. An over-cap payment does not fail: the transaction succeeds and moves 0. Only you (and the company and merchant) can see what actually moved.</PageHeader>
-      <div className="card">
+    <section className="page">
+      <PageHeader title="Agent" who="The AI agent's wallet. Pays merchants within its encrypted cap and decrypts its own cap and remaining budget.">Connect the agent's wallet and pay a merchant. If the amount is over what you have left, the transaction still succeeds and moves 0. You, the company and the merchant can decrypt what actually moved.</PageHeader>
+      <div className="sheet">
         <h2>Connect and pay</h2>
         <div className="row">
           {!s ? <Btn kind="primary" busy={busy.connect} onClick={run("connect", async () => setS(await connect()))}>Connect agent wallet</Btn> : <span>Agent {addrLink(s.account)}</span>}
           <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />
         </div>
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-3">
           <Field grow mono label="Merchant address" placeholder="0x…" value={merchant} onChange={setMerchant} />
           <Field label="Amount (cUSDC)" inputMode="decimal" value={amount} onChange={setAmount} />
           <Field label="Order id (hashed on chain)" value={order} onChange={setOrder} />
         </div>
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-3">
           <Btn kind="primary" disabled={!s || !isAddress(merchant) || asked < 0n} busy={busy.pay} onClick={run("pay", async () => {
             const c = s!;
             const enc = await c.sdk.encrypt({ values: [{ type: "euint64", value: asked }], contractAddress: vault, userAddress: c.account });
@@ -59,16 +59,16 @@ export function Agent() {
           })}>Pay merchant</Btn>
           <Btn disabled={!s} busy={busy.rem} onClick={run("rem", async () => readRemaining(s!))}>Reveal my remaining budget</Btn>
         </div>
-        {remaining !== undefined && <div className="stat" style={{ marginTop: 14 }}><div><span>My remaining budget</span><b>{formatUnits(remaining, 6)}</b></div></div>}
+        {remaining !== undefined && <div className="stat mt-3"><div><span>My remaining budget</span><b className="reveal">{formatUnits(remaining, 6)}</b></div></div>}
       </div>
       {results.length > 0 && (
-        <div className="card">
+        <div className="sheet">
           <h2>This session</h2>
-          <div className="scroll"><table>
-            <thead><tr><th scope="col">#</th><th scope="col">Merchant</th><th scope="col">Asked</th><th scope="col">Moved</th><th scope="col">Outcome</th></tr></thead>
-            <tbody>{results.map((r) => (
-              <tr key={r.hash}><td>{String(r.id)}</td><td>{addrLink(r.merchant)}</td><td>{formatUnits(r.asked, 6)}</td><td>{formatUnits(r.sent, 6)}</td>
-                <td>{r.sent === 0n ? <span className="chip bad">Refused: 0 moved</span> : r.sent === r.asked ? <span className="chip ok">Paid in full</span> : <span className="chip warn">Partial</span>}</td></tr>
+          <div className="scroll"><table className="ledger" role="table">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">#</th><th role="columnheader" scope="col">Merchant</th><th role="columnheader" scope="col" className="num">Asked</th><th role="columnheader" scope="col" className="num">Moved</th><th role="columnheader" scope="col">Outcome</th></tr></thead>
+            <tbody role="rowgroup">{results.map((r) => (
+              <tr role="row" key={r.hash}><td role="cell" data-label="#">{String(r.id)}</td><td role="cell" data-label="Merchant">{addrLink(r.merchant)}</td><td role="cell" data-label="Asked" className="num">{formatUnits(r.asked, 6)}</td><td role="cell" data-label="Moved" className="num">{formatUnits(r.sent, 6)}</td>
+                <td role="cell" data-label="Outcome">{r.sent === 0n ? <span className="stamp refused">Refused: 0 moved</span> : r.sent === r.asked ? <span className="stamp paid">Paid in full</span> : <span className="stamp moved0">Partial</span>}</td></tr>
             ))}</tbody>
           </table></div>
         </div>
