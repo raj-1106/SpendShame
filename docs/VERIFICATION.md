@@ -81,18 +81,36 @@ Source: api.github.com/repos/OpenZeppelin/openzeppelin-confidential-contracts/pu
 | 9 | Real HCU numbers for `pay`, `setAgent`, `withdraw` | Forge (if reported) + tx status/gas on 97; record in HCU.md | Dec 18-Jan 7 |
 | 10 | Hackathon submission editability after first submit | Ask at office hours / rules page | Dec 22 |
 
-## BscScan source verification (not run)
-Nothing below has been executed. Settings come from `foundry.toml`: solc 0.8.27, optimizer on with 800 runs, evm cancun, `cbor_metadata = false`, `bytecode_hash = "none"`. The constructor is `constructor(IERC7984 token_, address owner_)`, ABI-encoded as `(address,address)`.
+## SpendVault source verification (run 2026-12-17)
+Foundry `forge 1.8.3` (cae51ad458f6). Settings from `foundry.toml`: solc 0.8.27, optimizer 800 runs, evm cancun, `cbor_metadata = false`, `bytecode_hash = "none"`, so there is no metadata tail and Sourcify can report `match`, not `exact_match`. Constructor `(address,address)` encodes to `0x000000000000000000000000bd875fbc6048461f703691793049da082cef9e78000000000000000000000000e8fbad5d7d39768b672895cd3f77eca181d80c63`.
 
+### Bytecode check (read-only, before submitting) - VERIFIED
+`forge build`, then compared `out/SpendVault.sol/SpendVault.json` against chain 97 (RPC https://bsc-testnet.bnbchain.org).
+- Creation: `bytecode.object` + encoded args equals the deploy tx input (0xf6c71e...8726) byte for byte (8666 bytes). Exact.
+- Runtime: `deployedBytecode.object` vs `eth_getCode` (7765 bytes each) differs only inside the 6 immutable ranges in `immutableReferences` (the local artifact holds zeros there). With those ranges zeroed in both, they are equal. Match after masking immutables.
+
+### Sourcify - DONE, status `match`
 ```bash
+forge verify-contract --chain-id 97 --verifier sourcify --compiler-version 0.8.27 \
+  --num-of-optimizations 800 --evm-version cancun \
+  --constructor-args 0x000000000000000000000000bd875fbc6048461f703691793049da082cef9e78000000000000000000000000e8fbad5d7d39768b672895cd3f77eca181d80c63 \
+  --watch 0x45a7838741959bc84cb7fd6bbc86b615fa41219f contracts/SpendVault.sol:SpendVault
+```
+- Result: `Contract successfully verified: Status: match`. Job b7c08688-a80a-4702-afab-084f7b1ff79e.
+- API: https://sourcify.dev/server/v2/contract/97/0x45a7838741959bc84cb7fd6bbc86b615fa41219f returns `creationMatch: match`, `runtimeMatch: match`, `verifiedAt: 2026-12-17T11:16:33Z`. Add `?fields=sources` for the source text.
+- Browser page: https://repo.sourcify.dev/97/0x45a7838741959bc84cb7fd6bbc86b615fa41219f (HTTP 200; it is a script-rendered page, so the API call above is the checked evidence).
+
+### BscScan - BLOCKED (not run)
+- `ETHERSCAN_API_KEY` is not set in `.env` (count 0), so nothing was submitted.
+- The Etherscan V2 supported-chains page (docs.etherscan.io/supported-chains) lists "BNB Smart Chain Testnet | 97 | Paid tier only". A free key is therefore expected to be refused for chain 97 (not tried).
+- BscScan showing Sourcify-verified source: UNVERIFIED; assume it does not.
+- To do it: get a paid-tier key at etherscan.io > API Dashboard, add `ETHERSCAN_API_KEY=` to `.env`, then run:
+```bash
+set -a; . ./.env; set +a
 forge verify-contract --watch --chain-id 97 --verifier etherscan \
   --verifier-url "https://api.etherscan.io/v2/api?chainid=97" \
-  --etherscan-api-key $ETHERSCAN_API_KEY \
+  --etherscan-api-key "$ETHERSCAN_API_KEY" \
   --compiler-version 0.8.27 --num-of-optimizations 800 --evm-version cancun \
-  --constructor-args $(cast abi-encode "constructor(address,address)" $CUSDC $OWNER) \
-  <VAULT> contracts/SpendVault.sol:SpendVault
+  --constructor-args 0x000000000000000000000000bd875fbc6048461f703691793049da082cef9e78000000000000000000000000e8fbad5d7d39768b672895cd3f77eca181d80c63 \
+  0x45a7838741959bc84cb7fd6bbc86b615fa41219f contracts/SpendVault.sol:SpendVault
 ```
-
-- Needs an Etherscan V2 API key (environment variable only). Whether BSC testnet works on the free tier is unverified.
-- Sourcify is an alternative.
-- Check the flags with `forge verify-contract --help` before running; they were not checked against the installed Foundry version.

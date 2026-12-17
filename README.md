@@ -45,6 +45,7 @@ Chain: BSC testnet (97).
 | Piece | Evidence |
 |---|---|
 | SpendVault deployed (current: hashed memos, recipient allowlist, epoch freeze, two-step ownership) | [0x45a7838741959bc84cb7fd6bbc86b615fa41219f](https://testnet.bscscan.com/address/0x45a7838741959bc84cb7fd6bbc86b615fa41219f), deploy tx [0xf6c71e…8726](https://testnet.bscscan.com/tx/0xf6c71e7415040de73636b6c44554f9b5c35a442d1af224e87863923a67fe8726). Earlier vaults without the freeze are kept in [DEPLOYMENTS](docs/DEPLOYMENTS.md) |
+| SpendVault source verified on Sourcify (status `match`; no metadata hash, so not `exact_match`) | [Sourcify API](https://sourcify.dev/server/v2/contract/97/0x45a7838741959bc84cb7fd6bbc86b615fa41219f), [source page](https://repo.sourcify.dev/97/0x45a7838741959bc84cb7fd6bbc86b615fa41219f); method in [docs/VERIFICATION.md](docs/VERIFICATION.md) |
 | Real registry token | cUSDCMock [0xbD875F…9e78](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
 | Encrypted cap set | [setAgent tx](https://testnet.bscscan.com/tx/0x51ffab7b29bdcf96ab2fec8c1d18ffc26e997d900c5bf8456ff943389552a526) |
 | Under-cap payment: merchant decrypts 40, delivers | [pay tx](https://testnet.bscscan.com/tx/0x2cdc1aafda46bc9d1d7f4e48e9f866d4adcdc3e5281072e92f9596c8e69430e6) |
@@ -64,7 +65,7 @@ All hashes and the step-by-step table are in [docs/DEPLOYMENTS.md](docs/DEPLOYME
 ### Not done yet
 - Measured gas on chain 97 (7 payments, see [docs/HCU.md](docs/HCU.md)) differs by about 17.5k (1.5%) between the first payment to a merchant after each `setAgent` and later ones; in these samples the difference lines up with that, not with paid versus refused. The cause is inferred, not proven, and the sample is small. Two-step ownership is tested but no ownership transfer ran on chain.
 - The CI workflow in `.github/workflows/ci.yml` has never run.
-- BscScan source verification has not been run (steps in [docs/VERIFICATION.md](docs/VERIFICATION.md)).
+- BscScan source verification is pending: Etherscan V2 lists chain 97 as paid-tier only and no key is configured (steps in [docs/VERIFICATION.md](docs/VERIFICATION.md)). The source is verified on Sourcify instead.
 - The 402 server keeps redeemed ids and nonces in memory only (a restart forgets the redeemed set; outstanding nonces expire after 10 minutes and are capped at 1000). The payer must present the nonce, which is never on chain, so watchers of `Paid` events cannot redeem a payment.
 - Handles granted before an ownership transfer stay readable by the old owner.
 - No demo video.
