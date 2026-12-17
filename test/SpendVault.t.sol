@@ -297,24 +297,72 @@ contract SpendVaultTest is TestFhevm {
         assertEq(decrypt(_t(id), address(vault), merchant.key), 10);
     }
 
-    function test_clearFreezeRestoresPayments() public {
-        _setAgent(agent, 100, UNTIL);
-        _pay(agent, 101);
-        vm.expectEmit(true, true, false, false, address(vault));
-        emit SpendVault.FreezeCleared(agent.addr, merchant.addr);
-        vm.prank(company.addr);
-        vault.clearFreeze(agent.addr, merchant.addr);
-        assertFalse(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), agent.key));
-        uint256 id = _pay(agent, 10);
-        assertEq(decrypt(_t(id), address(vault), merchant.key), 10);
+    function test_underfundedPaymentFreezes() public {
+        _setAgent(agent, 5000, UNTIL);
+        uint256 id1 = _pay(agent, 2000); // vault holds 1000, token moves 0
+        assertEq(decrypt(_t(id1), address(vault), agent.key), 0);
+        assertTrue(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), agent.key));
+        assertTrue(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), company.key));
+        token.mint(address(vault), 5000);
+        uint256 id2 = _pay(agent, 500); // in cap and funded, still frozen
+        assertEq(decrypt(_t(id2), address(vault), merchant.key), 0);
+        assertEq(_balance(merchant.addr, merchant.key), 0);
     }
 
-    function test_underfundedPaymentDoesNotFreeze() public {
-        _setAgent(agent, 5000, UNTIL);
-        _pay(agent, 2000); // vault holds 1000, token moves 0
-        uint256 id = _pay(agent, 500);
-        assertEq(decrypt(_t(id), address(vault), merchant.key), 500);
-        assertFalse(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), agent.key));
+    function test_setAgentClearsAllMerchants() public {
+        _setAgent(agent, 100, UNTIL);
+        vm.startPrank(company.addr);
+        vault.allowRecipient(agent.addr, stranger.addr);
+        vm.stopPrank();
+        _pay(agent, 101);
+        _payTo(agent, stranger.addr, 101);
+        _setAgent(agent, 100, UNTIL);
+        uint256 id1 = _pay(agent, 10);
+        uint256 id2 = _payTo(agent, stranger.addr, 10);
+        assertEq(decrypt(_t(id1), address(vault), merchant.key), 10);
+        assertEq(decrypt(_t(id2), address(vault), stranger.key), 10);
+    }
+
+    function test_setAgentIsPerAgent() public {
+        _setAgent(agent, 100, UNTIL);
+        _setAgent(agent2, 100, UNTIL);
+        _pay(agent, 101);
+        _pay(agent2, 101);
+        _setAgent(agent, 100, UNTIL);
+        assertEq(ebool.unwrap(vault.frozenOf(agent.addr, merchant.addr)), bytes32(0));
+        assertTrue(decrypt(vault.frozenOf(agent2.addr, merchant.addr), address(vault), agent2.key));
+        uint256 id = _pay(agent2, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 0);
+    }
+
+    function test_oldEpochFlagNotHonoured() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 101);
+        ebool stale = vault.frozenOf(agent.addr, merchant.addr);
+        _setAgent(agent, 100, UNTIL);
+        assertEq(ebool.unwrap(vault.frozenOf(agent.addr, merchant.addr)), bytes32(0));
+        uint256 id = _pay(agent, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 10);
+        assertTrue(decrypt(stale, address(vault), agent.key)); // the old handle itself is unchanged
+    }
+
+    function test_frozenStaysFrozenAcrossZeroPay() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 101);
+        _pay(agent, 0);
+        assertTrue(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), agent.key));
+        uint256 id = _pay(agent, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 0);
+    }
+
+    function test_freezeWorksAgainInNewEpoch() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 101);
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 101);
+        assertTrue(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), agent.key));
+        uint256 id = _pay(agent, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 0);
     }
 
     function test_zeroAmountDoesNotFreeze() public {
@@ -333,12 +381,6 @@ contract SpendVaultTest is TestFhevm {
         assertTrue(_allowedB(f, agent.addr));
         assertFalse(_allowedB(f, stranger.addr));
         assertTrue(decrypt(f, address(vault), agent.key));
-    }
-
-    function test_clearFreezeOnlyOwner() public {
-        vm.prank(agent.addr);
-        vm.expectRevert(SpendVault.NotOwner.selector);
-        vault.clearFreeze(agent.addr, merchant.addr);
     }
 
     function test_remainingDecrementsOnlyByWhatMoved() public {
@@ -385,9 +427,9 @@ contract SpendVaultTest is TestFhevm {
         assertEq(vault.pendingOwner(), address(0));
         vm.prank(company.addr);
         vm.expectRevert(SpendVault.NotOwner.selector);
-        vault.clearFreeze(agent.addr, merchant.addr);
+        vault.revokeAgent(agent.addr);
         vm.prank(agent2.addr);
-        vault.clearFreeze(agent.addr, merchant.addr);
+        vault.revokeAgent(agent.addr);
     }
 
     function test_transferToZeroCancels() public {

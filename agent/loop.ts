@@ -28,7 +28,11 @@ export async function run(items: Item[]): Promise<Result[]> {
       const p = await pay(a.payTo as Address, item.price, keccak256(`0x${a.nonce}` as Hex));
       if (p.transferred === 0n) refused.add(a.payTo.toLowerCase()); // over cap: the server will refuse too
       const sig = Buffer.from(JSON.stringify({ paymentId: p.paymentId.toString(), txHash: p.hash, nonce: a.nonce })).toString("base64");
-      const second = await fetch(item.url, { headers: { "PAYMENT-SIGNATURE": sig } });
+      let second = await fetch(item.url, { headers: { "PAYMENT-SIGNATURE": sig } });
+      for (let i = 0; i < 3 && second.status === 409; i++) { // in progress: wait and retry the redemption
+        await new Promise((r) => setTimeout(r, 1000));
+        second = await fetch(item.url, { headers: { "PAYMENT-SIGNATURE": sig } });
+      }
       if (second.status === 200) {
         results.push({ url: item.url, status: "delivered" });
       } else if (second.status === 409) {

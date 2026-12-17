@@ -1,7 +1,7 @@
 // Kill-switch loop on chain 97: setAgent -> pay under cap -> pay over cap (0, no revert) -> merchant refuses.
-// Plus: a stranger cannot decrypt the payment. Sends 14 transactions. Prints every tx hash.
+// Plus: a stranger cannot decrypt the payment. Sends 13 transactions. Prints every tx hash.
 import { generatePrivateKey } from "viem/accounts";
-import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem";
+import { keccak256, parseAbi, toHex, zeroHash, type Address, type Hex } from "viem";
 import { makeSdk, need } from "./lib/sdk.ts";
 import { vaultAbi } from "./lib/vault.ts";
 import { pay, myRemaining } from "../agent/agent.ts";
@@ -90,21 +90,25 @@ async function main() {
   console.log("5 vault balance (units):", vaultBal);
   check("5 owner decrypts vault balance", vaultBal > 0n);
 
+  // setAgent bumps the agent's epoch, which clears every freeze for it; frozenOf is the zero handle when unfrozen
+  const setCap = async (value: bigint) => {
+    const e = await company.sdk.encrypt({ values: [{ type: "euint64", value }], contractAddress: VAULT, userAddress: company.account.address });
+    const tx = await company.walletClient.writeContract({
+      address: VAULT, abi: vaultAbi, functionName: "setAgent",
+      args: [agentAddr, e.encryptedValues[0] as Hex, e.inputProof, until],
+    });
+    const rc = await company.publicClient.waitForTransactionReceipt({ hash: tx });
+    return { tx, ok: rc.status === "success" };
+  };
+  const unfrozen = async () =>
+    (await company.publicClient.readContract({ address: VAULT, abi: vaultAbi, functionName: "frozenOf", args: [agentAddr, merchantAddr] })) === zeroHash;
+
   // 6. underfunded vault: cap far above the balance, pay more than the balance -> t == 0, remaining unchanged
   const big = 5000n * U;
-  const enc2 = await company.sdk.encrypt({ values: [{ type: "euint64", value: big }], contractAddress: VAULT, userAddress: company.account.address });
-  const set2 = await company.walletClient.writeContract({
-    address: VAULT, abi: vaultAbi, functionName: "setAgent",
-    args: [agentAddr, enc2.encryptedValues[0] as Hex, enc2.inputProof, until],
-  });
-  await company.publicClient.waitForTransactionReceipt({ hash: set2 });
-  console.log("6 setAgent(5000) tx:", set2);
-  // step 3 froze (agent, merchant); clear it so this payment moves 0 only because the vault is underfunded
-  const clear6 = await company.walletClient.writeContract({
-    address: VAULT, abi: vaultAbi, functionName: "clearFreeze", args: [agentAddr, merchantAddr],
-  });
-  await company.publicClient.waitForTransactionReceipt({ hash: clear6 });
-  console.log("6 clearFreeze tx:", clear6);
+  const s6 = await setCap(big); // step 3 froze (agent, merchant); the new epoch clears it, so this pay moves 0 only because the vault is underfunded
+  console.log("6 setAgent(5000) tx:", s6.tx);
+  check("6 setAgent(5000) succeeded", s6.ok);
+  check("6 step 3's freeze is cleared (frozenOf is the zero handle)", await unfrozen());
   const over = vaultBal + 100n * U;
   if (over > big) throw new Error(`6 setup: over (${over}) exceeds the cap (${big}); it would be over-cap, not underfunded`);
   const p3 = await pay(merchantAddr, over, memo("order-3"));
@@ -113,21 +117,18 @@ async function main() {
   check("6 underfunded: remaining unchanged (5000)", (await myRemaining()) === big);
   check("6 merchant refuses", !(await checkPayment(p3.paymentId, over, memo("order-3"), false)).ok);
 
-  // 7. freeze: the pair is unfrozen after step 6. Reset the cap, then over-cap -> frozen -> clear -> pays.
-  const enc3 = await company.sdk.encrypt({ values: [{ type: "euint64", value: CAP }], contractAddress: VAULT, userAddress: company.account.address });
-  const set3 = await company.walletClient.writeContract({
-    address: VAULT, abi: vaultAbi, functionName: "setAgent",
-    args: [agentAddr, enc3.encryptedValues[0] as Hex, enc3.inputProof, until],
-  });
-  await company.publicClient.waitForTransactionReceipt({ hash: set3 });
-  console.log("7 setAgent(100) tx:", set3);
-  // vaultBal was read after p1 moved out; the pays below (6b and 7d) each need PRICE1
-  check("7 vault holds enough for both in-cap payments (6b, 7d)", vaultBal >= 2n * PRICE1);
-
-  // 6b. the underfunded pay did not freeze the pair: an in-cap pay moves the full amount
+  // 6b. the underfunded pay froze the pair: an in-cap pay moves 0
   const u = await pay(merchantAddr, PRICE1, memo("order-3b"));
   console.log("6b pay(40, after underfunded) tx:", u.hash, "paymentId", u.paymentId);
-  check("6b underfunded did not freeze: in-cap payment moves the full amount", u.transferred === PRICE1);
+  check("6b underfunded froze the pair: in-cap payment moves 0", u.transferred === 0n);
+
+  // 7. freeze: reset the cap (clears it), then over-cap -> frozen -> setAgent clears -> pays.
+  const s7 = await setCap(CAP);
+  console.log("7 setAgent(100) tx:", s7.tx);
+  check("7 setAgent(100) succeeded", s7.ok);
+  check("7 6b's freeze is cleared (frozenOf is the zero handle)", await unfrozen());
+  // vaultBal was read after p1 moved out; the pay in 7d needs PRICE1 (6b and 7b moved 0)
+  check("7 vault holds enough for the in-cap payment (7d)", vaultBal >= PRICE1);
 
   const f1 = await pay(merchantAddr, CAP + U, memo("order-4"));
   console.log("7a pay(over cap) tx:", f1.hash, "paymentId", f1.paymentId);
@@ -136,14 +137,13 @@ async function main() {
   console.log("7b pay(40, frozen) tx:", f2.hash, "paymentId", f2.paymentId);
   check("7b in-cap payment to the frozen merchant moves 0", f2.transferred === 0n);
 
-  const clear1 = await company.walletClient.writeContract({
-    address: VAULT, abi: vaultAbi, functionName: "clearFreeze", args: [agentAddr, merchantAddr],
-  });
-  check("7c owner clearFreeze succeeded", (await company.publicClient.waitForTransactionReceipt({ hash: clear1 })).status === "success");
-  console.log("7c clearFreeze tx:", clear1);
+  const s7c = await setCap(CAP);
+  check("7c owner setAgent succeeded", s7c.ok);
+  console.log("7c setAgent(100) tx:", s7c.tx);
+  check("7c freeze is cleared (frozenOf is the zero handle)", await unfrozen());
   const f3 = await pay(merchantAddr, PRICE1, memo("order-6"));
   console.log("7d pay(40, cleared) tx:", f3.hash, "paymentId", f3.paymentId);
-  check("7d in-cap payment after clearFreeze moves the full amount", f3.transferred === PRICE1);
+  check("7d in-cap payment after setAgent moves the full amount", f3.transferred === PRICE1);
 }
 
 await main();

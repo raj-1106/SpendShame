@@ -20,7 +20,7 @@ type Issued = { path: string; at: number };
 const NONCE_TTL_MS = 10 * 60_000;
 const NONCE_MAX = 1000;
 const outstanding = new Map<string, Issued>(); // nonce (hex) -> resource path and issue time
-const inflight = new Set<bigint>(); // paymentIds being checked right now
+const inflight = new Set<string>(); // nonces being checked right now (keyed by nonce: paymentIds are public)
 const burned = new Set<bigint>(); // paymentIds already ruled on
 
 const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -70,9 +70,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse): Promis
   // Front-running: Paid events (paymentId, txHash, memo) are public, so anyone could submit them first and
   // take the delivery. The nonce is never on chain (only keccak256(nonce) as the memo), so requiring it
   // proves the caller is the requester the 402 was issued to.
-  // Claim paymentId and nonce together before any await so concurrent replays cannot slip through.
-  if (burned.has(paymentId)) return send(res, 402, { error: "refused: payment already redeemed" });
-  if (inflight.has(paymentId)) return send(res, 409, { error: "payment in progress, retry" });
+  // Claim the nonce before any await so concurrent replays cannot slip through. inflight is keyed by nonce, not
+  // paymentId: a public paymentId must not let a stranger hold the lock for someone else's payment.
+  if (inflight.has(nonce)) return send(res, 409, { error: "payment in progress, retry" });
   const issued = outstanding.get(nonce);
   const expired = !!issued && Date.now() - issued.at > NONCE_TTL_MS;
   if (!issued || issued.path !== path || expired) {
@@ -80,7 +80,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse): Promis
     return send(res, 402, { error: "nonce is not outstanding for this resource" });
   }
   outstanding.delete(nonce);
-  inflight.add(paymentId);
+  inflight.add(nonce);
   let checked = false; // true once decide() ruled on it
   try {
     const rc = await m.publicClient.getTransactionReceipt({ hash: txHash });
@@ -88,6 +88,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse): Promis
     const p = matchPaid(rc.logs, VAULT, paymentId, nonce);
     if (!p.ok) return send(res, 402, { error: p.reason });
     const memo = p.memo;
+    // The memo binds paymentId to this one nonce, so only one request can reach here for a paymentId. The check
+    // stays synchronous with the start of checkPayment (no await between), and the burn happens in finally.
+    if (burned.has(paymentId)) return send(res, 402, { error: "refused: payment already redeemed" });
 
     const d = await checkPayment(paymentId, price, memo, false);
     checked = true;
@@ -98,7 +101,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse): Promis
   } finally {
     // Burn only after a real ruling (delivered or refused). A failed lookup, bogus tx or timeout
     // releases the id and the nonce, otherwise anyone could burn someone else's paymentId with a bad txHash.
-    inflight.delete(paymentId);
+    inflight.delete(nonce);
     if (checked) burned.add(paymentId); else outstanding.set(nonce, issued);
   }
 }

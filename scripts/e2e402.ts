@@ -1,8 +1,8 @@
 // 402 flow on chain 97: correct price delivers, over-cap moves 0 and is refused, replay is refused,
-// wrong memo is refused. NOT a dry run: sends 8 transactions on chain 97 (setAgent, allowRecipient, three
-// clearFreeze and three pays) and needs the .env keys. Like e2e.ts, it sets the agent's cap and allowlist
-// as the owner. The over-cap pay in step 2 freezes (agent, merchant); the owner clears it so later steps
-// test only what they name, and the pair is left unfrozen.
+// wrong memo is refused. NOT a dry run: sends 6 transactions on chain 97 (two setAgent, allowRecipient
+// and three pays) and needs the .env keys. Like e2e.ts, it sets the agent's cap and allowlist as the owner.
+// The over-cap pay in step 2 freezes (agent, merchant); the owner re-caps with setAgent, which clears every
+// freeze for the agent, so step 4 tests only the memo check, and the pair is left unfrozen.
 import { keccak256, toHex, type Hex, type Address } from "viem";
 import { makeSdk, need } from "./lib/sdk.ts";
 import { vaultAbi } from "./lib/vault.ts";
@@ -27,24 +27,22 @@ const sigOf = (paymentId: bigint, txHash: Hex, nonce: string) =>
 const challenge = async () => (await (await fetch(URL_)).json()).accepts[0] as { nonce: string; amount: string };
 const redeem = (paymentId: bigint, txHash: Hex, nonce: string) =>
   fetch(URL_, { headers: { "PAYMENT-SIGNATURE": sigOf(paymentId, txHash, nonce) } });
-const clearFreeze = async () => {
-  const tx = await company.walletClient.writeContract({ address: VAULT, abi: vaultAbi, functionName: "clearFreeze", args: [agentAddr, merchantAddr] });
-  await company.publicClient.waitForTransactionReceipt({ hash: tx });
-};
 
 async function main() {
   const server = await start(PORT);
   try {
     const until = Number((await company.publicClient.getBlock()).timestamp) + 86400;
-    const enc = await company.sdk.encrypt({ values: [{ type: "euint64", value: CAP }], contractAddress: VAULT, userAddress: company.account.address });
-    const setTx = await company.walletClient.writeContract({
-      address: VAULT, abi: vaultAbi, functionName: "setAgent",
-      args: [agentAddr, enc.encryptedValues[0] as Hex, enc.inputProof, until],
-    });
-    await company.publicClient.waitForTransactionReceipt({ hash: setTx });
+    const setCap = async () => { // setAgent bumps the agent's epoch: every earlier freeze is cleared
+      const enc = await company.sdk.encrypt({ values: [{ type: "euint64", value: CAP }], contractAddress: VAULT, userAddress: company.account.address });
+      const setTx = await company.walletClient.writeContract({
+        address: VAULT, abi: vaultAbi, functionName: "setAgent",
+        args: [agentAddr, enc.encryptedValues[0] as Hex, enc.inputProof, until],
+      });
+      await company.publicClient.waitForTransactionReceipt({ hash: setTx });
+    };
+    await setCap(); // also clears a freeze left by an earlier run, which would refuse step 1 for the wrong reason
     const allowTx = await company.walletClient.writeContract({ address: VAULT, abi: vaultAbi, functionName: "allowRecipient", args: [agentAddr, merchantAddr] });
     await company.publicClient.waitForTransactionReceipt({ hash: allowTx });
-    await clearFreeze(); // a freeze left by an earlier run would refuse step 1 for the wrong reason
 
     const none = await fetch(URL_);
     check("0 no payment header -> 402 with PAYMENT-REQUIRED", none.status === 402 && !!none.headers.get("PAYMENT-REQUIRED"));
@@ -61,7 +59,7 @@ async function main() {
     console.log("2 pay tx:", p2.hash, "paymentId", p2.paymentId);
     check("2 over-cap moved 0", p2.transferred === 0n);
     check("2 over-cap -> 402", (await redeem(p2.paymentId, p2.hash as Hex, c2.nonce)).status === 402);
-    await clearFreeze(); // step 2 froze (agent, merchant); clear it so step 4 tests only the memo check
+    await setCap(); // step 2 froze (agent, merchant); re-cap clears it so step 4 tests only the memo check
 
     // 3. replay of (1)
     check("3 replayed paymentId -> 402", (await redeem(p1.paymentId, p1.hash as Hex, c1.nonce)).status === 402);
@@ -72,7 +70,6 @@ async function main() {
     console.log("4 pay tx:", p4.hash, "paymentId", p4.paymentId);
     check("4 pay moved the price (not frozen)", p4.transferred === PRICE);
     check("4 wrong memo -> 402", (await redeem(p4.paymentId, p4.hash as Hex, c4.nonce)).status === 402);
-    await clearFreeze(); // leave the pair unfrozen
   } finally {
     server.close();
   }

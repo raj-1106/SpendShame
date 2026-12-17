@@ -28,14 +28,27 @@ try {
   assert.match((await redeem("/resource", nonce)).error, /could not verify/);
   assert.match((await redeem("/resource", nonce)).error, /could not verify/);
 
-  // A second caller with the same paymentId while the first is still checking gets 409, not a refusal.
+  // The same nonce twice at once: the second caller gets 409, not a refusal.
   const [n1, n2] = [await issue(), await issue()];
   const first = redeem("/resource", n1, "7");
   await new Promise((r) => setTimeout(r, 50));
-  const second = await fetch(url("/resource"), { headers: { "PAYMENT-SIGNATURE": sig(n2, "7") } });
+  const second = await fetch(url("/resource"), { headers: { "PAYMENT-SIGNATURE": sig(n1, "7") } });
   assert.equal(second.status, 409);
   assert.match((await second.json()).error, /in progress/);
   assert.match((await first).error, /could not verify/);
+
+  // The lock is per nonce: an attacker with their own nonce and the victim's public paymentId cannot block the victim.
+  const attack = fetch(url("/resource"), { headers: { "PAYMENT-SIGNATURE": sig(n2, "9") } });
+  await new Promise((r) => setTimeout(r, 50));
+  const victim = await fetch(url("/resource"), { headers: { "PAYMENT-SIGNATURE": sig(n1, "9") } });
+  assert.notEqual(victim.status, 409);
+  assert.match((await victim.json()).error, /could not verify/);
+  const attacked = await attack;
+  assert.notEqual(attacked.status, 409);
+  assert.doesNotMatch((await attacked.json()).error, /already redeemed/);
+  // Neither failed attempt burned paymentId 9 or consumed a nonce: both nonces still reach the chain lookup.
+  assert.match((await redeem("/resource", n1, "9")).error, /could not verify/);
+  assert.match((await redeem("/resource", n2, "9")).error, /could not verify/);
 
   // A flood of unauthenticated GETs fills the table: new sales get 503 and no live nonce is evicted.
   let status = 402;

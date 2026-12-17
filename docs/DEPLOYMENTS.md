@@ -83,5 +83,36 @@ Vault `0x5e574a87c317613aa0ec1d3883f09324129f1dd9`, owner = company key. `pay` r
 
 All e2e checks PASS. forge: 19 tests pass; removing the allowlist check makes the 2 new revert tests fail.
 
-## Pending redeploy
-`contracts/SpendVault.sol` now has the per-pair freeze, `clearFreeze` and two-step ownership. It is not deployed. Every vault listed above, including the current `0x5e574a87c317613aa0ec1d3883f09324129f1dd9`, is an older build without them. The updated `scripts/e2e.ts` (14 txs with the freeze steps) and `scripts/e2e402.ts` have not been run on chain.
+## Vault with epoch freeze and two-step ownership, 2026-12-17 (current)
+Vault `0x45a7838741959bc84cb7fd6bbc86b615fa41219f`, owner = company key. Supersedes `0x5e574a87…1dd9` (allowlist, no freeze), `0xca0075c5…23d5` and `0x4300e9de…37a9`. Funds: the company key withdrew 400 cUSDC from the oldest vault (owner-only `withdraw`, tx 0xa828a13e7f20fb4e75f81040cc814d5d0839fc3cca47bb5b936b141b638a4611) and funded this vault with 300. About 120 cUSDC remains in the older vaults beyond what is listed above; balances there were not re-read.
+
+| Step | Tx | Observed |
+|---|---|---|
+| Deploy | 0xf6c71e7415040de73636b6c44554f9b5c35a442d1af224e87863923a67fe8726 | block 148967688, 1,832,505 gas |
+| Fund 300 | 0x1962b5521fe49e9e057dc29dc06f7c4853bc99e1ea5a3501c751eea9599b8123 | plain confidentialTransfer |
+| 1 setAgent (cap 100) | 0x8985a6fee458f754595189a53a43a90f9d623de4c478142e334b171a5a608ffe | agent decrypts cap |
+| 1b allowRecipient (merchant) | 0xaec503086b283e2f14595c8e9114f254ee2be88b6fefc18ff9d7670b0dff1f82 | an unlisted recipient is rejected at gas estimation, no tx sent |
+| 2 pay 40 | 0xcd5864dad3bcc27c2e958a09d5177eec8606da5c78830231132effc234b45794 | paymentId 0; t == 40; remaining 60 |
+| 3 pay 80 (over cap) | 0x15f370756a9b1168dfeed69639b0433443b4da68af0c4f7712a2ab85e76e19e6 | paymentId 1; no revert, t == 0, merchant refuses |
+| Stranger | n/a | not entitled to decrypt |
+| 5 allowOwnerBalance | 0xd2ad437d691e77b464b9a8a756a114426363b950852cb5d259f75c228c16e262 | vault balance 260 (300 - 40) |
+| 6 setAgent (cap 5000) | 0x03f63ef13e976077f5969d61d79975dbd60180038b8cead5de0bf0f0dab9fc14 | frozenOf is the zero handle (earlier freeze cleared by the epoch bump) |
+| 6 pay > balance | 0x3a5644847e5b264cf6c30e6c8d1c84fc8ee6057d8f4b3da375ae61406f9905a5 | paymentId 2; t == 0, remaining unchanged |
+| 6b pay 40 after underfunded | 0xd7a2bddd2b9561f695df8f1c29b32c11220a7d8de133815bb5e4bb10924a6ff4 | paymentId 3; moves 0: the underfunded payment froze the pair |
+| 7 setAgent (cap 100) | 0xea3f3358bdd17c6968fb4d675b469bc29cc730b6f4d4c4013b9b952ec9c586d4 | freeze cleared |
+| 7a pay over cap | 0x938e0096a0a1b286142fd6f2be82dfbf2a66e9030f253bc09cc98069565f912f | paymentId 4; moves 0, no revert |
+| 7b pay 40 (frozen) | 0x02e8e56fafd453e5fc64575e7039e1d3d1a0505cbef21da81e8f26611b2ba907 | paymentId 5; moves 0 |
+| 7c setAgent (cap 100) | 0x526491e6f28c7f4f0286b31deb1f20d90b10e740ffb83045fdb76b455fdfc538 | frozenOf is the zero handle |
+| 7d pay 40 (cleared) | 0x77b77bbabfc99180ab58fc785fd171fa3a6b71c8b4682744163acde02619758c | paymentId 6; moves the full 40 |
+
+`scripts/e2e.ts` (13 txs): every check PASS.
+
+### 402 flow, `scripts/e2e402.ts` (6 txs, merchant server on localhost)
+| Step | Tx | Observed |
+|---|---|---|
+| 1 pay 1 | 0xac09ae36fcd5c099364dbde07ab6e5360acc2c36e3bd5b939690e31413cac466 | paymentId 7; redeemed, server answered 200 |
+| 2 pay over cap | 0x01c9525f689266ff64089c82ce55e3628fab98308f029908364dc24b483f574b | paymentId 8; moved 0, server answered 402 |
+| 3 replay of paymentId 7 | n/a | 402 |
+| 4 pay with a wrong memo | 0x19c8c24c14e975dc2003ebba7a369fa2e13e4f7ec79afc8a0eccd7d05a0296ba | paymentId 9; moved the price, server answered 402 (memo mismatch) |
+
+All e2e402 checks PASS. Not run on chain: ownership transfer, the Vercel-hosted app against this vault (the app default was changed to this address; the hosted site updates only after a push and redeploy).
