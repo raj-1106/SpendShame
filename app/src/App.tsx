@@ -37,7 +37,7 @@ function Company() {
   }, [s, vault]);
   const isOwner = !!s && !!owner && s.account.toLowerCase() === owner.toLowerCase();
   const need = () => { if (!s) throw new Error("connect a wallet first"); return s; };
-  const write = async (fn: "setAgent" | "revokeAgent" | "allowOwnerBalance" | "allowRecipient" | "revokeRecipient", args: unknown[]) => {
+  const write = async (fn: "setAgent" | "revokeAgent" | "allowOwnerBalance" | "allowRecipient" | "revokeRecipient" | "clearFreeze", args: unknown[]) => {
     const c = need();
     const hash = await c.walletClient.writeContract({ address: vault, abi: vaultAbi, functionName: fn, args } as never);
     await c.publicClient.waitForTransactionReceipt({ hash });
@@ -68,7 +68,7 @@ function Company() {
         {s && isOwner && <div className="banner ok" style={{ marginTop: 12 }}>You own this vault.</div>}
         <details style={{ marginTop: 10 }}>
           <summary>Deploy a new vault owned by my wallet</summary>
-          <p className="hint" style={{ marginTop: 8 }}>Deploys a fresh immutable SpendVault for cUSDCMock. You then fund it and set caps from this wallet.</p>
+          <p className="hint" style={{ marginTop: 8 }}>Deploys a fresh SpendVault for cUSDCMock. You then fund it and set caps from this wallet.</p>
           <Btn
             busy={busy.deploy}
             disabled={!s}
@@ -115,11 +115,12 @@ function Company() {
           })}>Set encrypted cap</Btn>
           <Btn kind="danger" disabled={!s || !agent} busy={busy.revoke} onClick={run("revoke", () => write("revokeAgent", [agent]))}>Revoke agent</Btn>
         </div>
-        <p className="hint" style={{ marginTop: 16 }}>The agent can only pay merchants you allow. Allowing and revoking take effect immediately.</p>
+        <p className="hint" style={{ marginTop: 16 }}>The agent can only pay merchants you allow. Allowing and revoking take effect immediately. Clear freeze re-enables payments to a merchant after a refused over-cap payment.</p>
         <div className="row">
           <Field grow mono label="Allowed merchant" placeholder="0x…" value={recipient} onChange={setRecipient} />
           <Btn kind="primary" disabled={!s || !agent || !isAddress(recipient)} busy={busy.allow} onClick={run("allow", () => write("allowRecipient", [agent, recipient]))}>Allow merchant</Btn>
           <Btn kind="danger" disabled={!s || !agent || !isAddress(recipient)} busy={busy.unallow} onClick={run("unallow", () => write("revokeRecipient", [agent, recipient]))}>Revoke merchant</Btn>
+          <Btn disabled={!s || !agent || !isAddress(recipient)} busy={busy.clear} onClick={run("clear", () => write("clearFreeze", [agent, recipient]))}>Clear freeze</Btn>
         </div>
       </div>
 

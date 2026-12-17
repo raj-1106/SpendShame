@@ -82,3 +82,6 @@ Vault `0x5e574a87c317613aa0ec1d3883f09324129f1dd9`, owner = company key. `pay` r
 | 6 pay > balance | 0x484ed1a80cea49bd72f540cb9d584a311b6710c0ac8fa669ce006ee869b2f2dd | paymentId 2; t == 0, remaining unchanged (5000) |
 
 All e2e checks PASS. forge: 19 tests pass; removing the allowlist check makes the 2 new revert tests fail.
+
+## Pending redeploy
+`contracts/SpendVault.sol` now has the per-pair freeze, `clearFreeze` and two-step ownership. It is not deployed. Every vault listed above, including the current `0x5e574a87c317613aa0ec1d3883f09324129f1dd9`, is an older build without them. The updated `scripts/e2e.ts` (14 txs with the freeze steps) and `scripts/e2e402.ts` have not been run on chain.

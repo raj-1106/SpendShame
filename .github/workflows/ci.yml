@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Before forge: OpenZeppelin confidential contracts resolve from node_modules.
+      - run: npm ci
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.8.3
+
+      # dependencies/ is gitignored; soldeer.lock pins what gets installed.
+      - run: forge soldeer install
+
+      - run: forge test
+
+      - run: npx tsc -p .
+
+      - run: npm run build:app
+
+      # Fails if the committed app artifact is stale vs. the contracts
+      # (solc is pinned and cbor_metadata/bytecode_hash are off in foundry.toml).
+      - run: forge build
+      - run: npm run sync:artifact
+      - run: git diff --exit-code app/src/SpendVault.artifact.json

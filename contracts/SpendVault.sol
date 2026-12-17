@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Clear
 pragma solidity ^0.8.27;
 
-import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
@@ -25,9 +25,11 @@ contract SpendVault is ZamaBscConfig {
     }
 
     IERC7984 public immutable token;
-    address public immutable owner;
+    address public owner;
+    address public pendingOwner;
 
     mapping(address => Agent) private _agents;
+    mapping(address => mapping(address => ebool)) private _frozen;
     Payment[] private _payments;
     mapping(address => uint256[]) private _byMerchant;
     mapping(address => uint256[]) private _byAgent;
@@ -45,7 +47,12 @@ contract SpendVault is ZamaBscConfig {
         bytes32 memo
     );
 
+    event FreezeCleared(address indexed agent, address indexed merchant);
+    event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+
     error NotOwner();
+    error NotPendingOwner();
     error AgentNotActive();
     error AgentExpired();
     error BadRecipient();
@@ -59,6 +66,21 @@ contract SpendVault is ZamaBscConfig {
     constructor(IERC7984 token_, address owner_) {
         token = token_;
         owner = owner_;
+    }
+
+    /// @notice Starts a two-step ownership transfer. `address(0)` cancels a pending transfer.
+    /// @dev Handles granted earlier stay readable by the old owner. The new owner gets access through later
+    /// writes (pay, setAgent, clearFreeze) and `allowOwnerBalance`; old handles are not re-granted.
+    function transferOwnership(address newOwner) external onlyOwner {
+        pendingOwner = newOwner;
+        emit OwnershipTransferStarted(owner, newOwner);
+    }
+
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert NotPendingOwner();
+        emit OwnershipTransferred(owner, msg.sender);
+        owner = msg.sender;
+        pendingOwner = address(0);
     }
 
     /// @dev Replaces (does not add to) `remaining`.
@@ -97,8 +119,18 @@ contract SpendVault is ZamaBscConfig {
         if (block.timestamp > ag.until) revert AgentExpired();
         if (!isAllowedRecipient[msg.sender][merchant]) revert RecipientNotAllowed();
 
-        euint64 a = FHE.fromExternal(amount, proof);
-        euint64 send = FHE.select(FHE.le(a, ag.remaining), a, FHE.asEuint64(0));
+        euint64 send;
+        {
+            euint64 a = FHE.fromExternal(amount, proof);
+            ebool inCap = FHE.le(a, ag.remaining);
+            ebool fr = _frozen[msg.sender][merchant]; // uninitialized (bytes32 0) is read as false by FHE
+            send = FHE.select(FHE.and(inCap, FHE.not(fr)), a, FHE.asEuint64(0));
+            ebool nf = FHE.or(fr, FHE.not(inCap));
+            FHE.allowThis(nf);
+            FHE.allow(nf, owner);
+            FHE.allow(nf, msg.sender);
+            _frozen[msg.sender][merchant] = nf;
+        }
         FHE.allowTransient(send, address(token));
         euint64 t = token.confidentialTransfer(merchant, send);
 
@@ -119,6 +151,16 @@ contract SpendVault is ZamaBscConfig {
         emit Paid(paymentId, msg.sender, merchant, t, memo);
     }
 
+    /// @dev Resets the freeze that a refused (over-cap) payment set on this agent and merchant pair.
+    function clearFreeze(address agent, address merchant) external onlyOwner {
+        ebool f = FHE.asEbool(false);
+        FHE.allowThis(f);
+        FHE.allow(f, owner);
+        FHE.allow(f, agent);
+        _frozen[agent][merchant] = f;
+        emit FreezeCleared(agent, merchant);
+    }
+
     function withdraw(address to, externalEuint64 amount, bytes calldata proof) external onlyOwner {
         euint64 a = FHE.fromExternal(amount, proof);
         FHE.allowTransient(a, address(token));
@@ -133,6 +175,11 @@ contract SpendVault is ZamaBscConfig {
     function agentInfo(address agent) external view returns (uint48 until, bool active, euint64 remaining) {
         Agent storage ag = _agents[agent];
         return (ag.until, ag.active, ag.remaining);
+    }
+
+    /// @dev A zero handle means the pair was never frozen or cleared. Readable by the owner and the agent only.
+    function frozenOf(address agent, address merchant) external view returns (ebool) {
+        return _frozen[agent][merchant];
     }
 
     function payment(uint256 id) external view returns (Payment memory) {

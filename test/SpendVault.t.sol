@@ -4,7 +4,7 @@ pragma solidity ^0.8.27;
 import {Vm} from "forge-std/Vm.sol";
 import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
 import {ICleartextACL, ACL_ADDRESS} from "@fhevm/forge/_host/ForgeFhevmDeploy.sol";
-import {euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
+import {ebool, euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {SpendVault} from "../contracts/SpendVault.sol";
 import {MockConfidentialToken} from "./mocks/MockConfidentialToken.sol";
@@ -58,6 +58,20 @@ contract SpendVaultTest is TestFhevm {
 
     function _allowed(euint64 h, address who) internal view returns (bool) {
         return ICleartextACL(ACL_ADDRESS).isAllowed(euint64.unwrap(h), who);
+    }
+
+    function _allowedB(ebool h, address who) internal view returns (bool) {
+        return ICleartextACL(ACL_ADDRESS).isAllowed(ebool.unwrap(h), who);
+    }
+
+    function _payTo(Account memory a, address to, uint64 amt) internal returns (uint256 id) {
+        (externalEuint64 h, bytes memory p) = encryptUint64(amt, address(vault), a.addr);
+        vm.prank(a.addr);
+        id = vault.pay(to, h, p, MEMO);
+    }
+
+    function _balance(address who, uint256 key) internal returns (uint64) {
+        return decrypt(token.confidentialBalanceOf(who), address(token), key);
     }
 
     // payments
@@ -254,5 +268,151 @@ contract SpendVaultTest is TestFhevm {
         vm.expectRevert(SpendVault.BadRecipient.selector);
         vault.allowRecipient(agent.addr, agent.addr);
         vm.stopPrank();
+    }
+
+    // freeze after a cap refusal
+    function test_freezeBlocksLaterInCapPayment() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 101);
+        uint256 id = _pay(agent, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 0);
+        assertEq(_balance(merchant.addr, merchant.key), 0);
+        assertEq(decrypt(_remaining(agent.addr), address(vault), agent.key), 100);
+    }
+
+    function test_freezeIsPerMerchant() public {
+        _setAgent(agent, 100, UNTIL);
+        vm.prank(company.addr);
+        vault.allowRecipient(agent.addr, stranger.addr);
+        _pay(agent, 101);
+        uint256 id = _payTo(agent, stranger.addr, 10);
+        assertEq(decrypt(_t(id), address(vault), stranger.key), 10);
+    }
+
+    function test_freezeIsPerAgent() public {
+        _setAgent(agent, 100, UNTIL);
+        _setAgent(agent2, 100, UNTIL);
+        _pay(agent, 101);
+        uint256 id = _pay(agent2, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 10);
+    }
+
+    function test_clearFreezeRestoresPayments() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 101);
+        vm.expectEmit(true, true, false, false, address(vault));
+        emit SpendVault.FreezeCleared(agent.addr, merchant.addr);
+        vm.prank(company.addr);
+        vault.clearFreeze(agent.addr, merchant.addr);
+        assertFalse(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), agent.key));
+        uint256 id = _pay(agent, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 10);
+    }
+
+    function test_underfundedPaymentDoesNotFreeze() public {
+        _setAgent(agent, 5000, UNTIL);
+        _pay(agent, 2000); // vault holds 1000, token moves 0
+        uint256 id = _pay(agent, 500);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 500);
+        assertFalse(decrypt(vault.frozenOf(agent.addr, merchant.addr), address(vault), agent.key));
+    }
+
+    function test_zeroAmountDoesNotFreeze() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 0);
+        uint256 id = _pay(agent, 10);
+        assertEq(decrypt(_t(id), address(vault), merchant.key), 10);
+    }
+
+    function test_freezeFlagAcl() public {
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 101);
+        ebool f = vault.frozenOf(agent.addr, merchant.addr);
+        assertFalse(_allowedB(f, merchant.addr));
+        assertTrue(_allowedB(f, company.addr));
+        assertTrue(_allowedB(f, agent.addr));
+        assertFalse(_allowedB(f, stranger.addr));
+        assertTrue(decrypt(f, address(vault), agent.key));
+    }
+
+    function test_clearFreezeOnlyOwner() public {
+        vm.prank(agent.addr);
+        vm.expectRevert(SpendVault.NotOwner.selector);
+        vault.clearFreeze(agent.addr, merchant.addr);
+    }
+
+    function test_remainingDecrementsOnlyByWhatMoved() public {
+        assertEq(euint64.unwrap(_remaining(agent.addr)), bytes32(0));
+        assertEq(ebool.unwrap(vault.frozenOf(agent.addr, merchant.addr)), bytes32(0));
+        _setAgent(agent, 100, UNTIL);
+        _pay(agent, 60);
+        _pay(agent, 50); // over cap, refused and freezes
+        _pay(agent, 10); // frozen, moves 0
+        assertEq(decrypt(_remaining(agent.addr), address(vault), agent.key), 40);
+        assertEq(_balance(merchant.addr, merchant.key), 60);
+    }
+
+    // two-step ownership
+    function test_transferOwnershipOnlyOwner() public {
+        vm.prank(stranger.addr);
+        vm.expectRevert(SpendVault.NotOwner.selector);
+        vault.transferOwnership(stranger.addr);
+    }
+
+    function test_acceptOwnershipOnlyPending() public {
+        vm.expectRevert(SpendVault.NotPendingOwner.selector);
+        vm.prank(stranger.addr);
+        vault.acceptOwnership();
+        vm.prank(company.addr);
+        vault.transferOwnership(agent2.addr);
+        vm.expectRevert(SpendVault.NotPendingOwner.selector);
+        vm.prank(stranger.addr);
+        vault.acceptOwnership();
+    }
+
+    function test_ownershipTransferFlow() public {
+        vm.expectEmit(true, true, false, false, address(vault));
+        emit SpendVault.OwnershipTransferStarted(company.addr, agent2.addr);
+        vm.prank(company.addr);
+        vault.transferOwnership(agent2.addr);
+        assertEq(vault.pendingOwner(), agent2.addr);
+        assertEq(vault.owner(), company.addr);
+        vm.expectEmit(true, true, false, false, address(vault));
+        emit SpendVault.OwnershipTransferred(company.addr, agent2.addr);
+        vm.prank(agent2.addr);
+        vault.acceptOwnership();
+        assertEq(vault.owner(), agent2.addr);
+        assertEq(vault.pendingOwner(), address(0));
+        vm.prank(company.addr);
+        vm.expectRevert(SpendVault.NotOwner.selector);
+        vault.clearFreeze(agent.addr, merchant.addr);
+        vm.prank(agent2.addr);
+        vault.clearFreeze(agent.addr, merchant.addr);
+    }
+
+    function test_transferToZeroCancels() public {
+        vm.startPrank(company.addr);
+        vault.transferOwnership(agent2.addr);
+        vault.transferOwnership(address(0));
+        vm.stopPrank();
+        assertEq(vault.pendingOwner(), address(0));
+        vm.prank(agent2.addr);
+        vm.expectRevert(SpendVault.NotPendingOwner.selector);
+        vault.acceptOwnership();
+    }
+
+    function test_ownershipAclOldHandlesNotRegranted() public {
+        _setAgent(agent, 100, UNTIL);
+        euint64 before = _remaining(agent.addr);
+        vm.prank(company.addr);
+        vault.transferOwnership(stranger.addr);
+        vm.prank(stranger.addr);
+        vault.acceptOwnership();
+        assertTrue(_allowed(before, company.addr));
+        assertFalse(_allowed(before, stranger.addr));
+        _pay(agent, 10); // new write grants the new owner
+        euint64 afterPay = _remaining(agent.addr);
+        assertTrue(_allowed(afterPay, stranger.addr));
+        assertFalse(_allowed(afterPay, company.addr));
     }
 }

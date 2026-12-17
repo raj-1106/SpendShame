@@ -80,3 +80,19 @@ Source: api.github.com/repos/OpenZeppelin/openzeppelin-confidential-contracts/pu
 | 8 | @fhevm/forge supports `confidentialTransfer` to an external mock token | Minimal forge test | Dec 17 |
 | 9 | Real HCU numbers for `pay`, `setAgent`, `withdraw` | Forge (if reported) + tx status/gas on 97; record in HCU.md | Dec 18-Jan 7 |
 | 10 | Hackathon submission editability after first submit | Ask at office hours / rules page | Dec 22 |
+
+## BscScan source verification (not run)
+Nothing below has been executed. Settings come from `foundry.toml`: solc 0.8.27, optimizer on with 800 runs, evm cancun, `cbor_metadata = false`, `bytecode_hash = "none"`. The constructor is `constructor(IERC7984 token_, address owner_)`, ABI-encoded as `(address,address)`.
+
+```bash
+forge verify-contract --watch --chain-id 97 --verifier etherscan \
+  --verifier-url "https://api.etherscan.io/v2/api?chainid=97" \
+  --etherscan-api-key $ETHERSCAN_API_KEY \
+  --compiler-version 0.8.27 --num-of-optimizations 800 --evm-version cancun \
+  --constructor-args $(cast abi-encode "constructor(address,address)" $CUSDC $OWNER) \
+  <VAULT> contracts/SpendVault.sol:SpendVault
+```
+
+- Needs an Etherscan V2 API key (environment variable only). Whether BSC testnet works on the free tier is unverified.
+- Sourcify is an alternative.
+- Check the flags with `forge verify-contract --help` before running; they were not checked against the installed Foundry version.
