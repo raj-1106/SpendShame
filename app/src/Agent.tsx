@@ -36,7 +36,7 @@ export function Agent() {
           <Field label="Order id (hashed on chain)" value={order} onChange={setOrder} />
         </div>
         <div className="row mt-3">
-          <Btn kind="primary" disabled={!s || !isAddress(merchant) || asked < 0n} busy={busy.pay} onClick={run("pay", async () => {
+          <Btn kind="primary" disabled={!s || !isAddress(merchant) || asked < 0n} busy={busy.pay} wait="Encrypting, sending, then decrypting what moved via the Zama relayer. Allow about 15 s." onClick={run("pay", async () => {
             const c = s!;
             const enc = await c.sdk.encrypt({ values: [{ type: "euint64", value: asked }], contractAddress: vault, userAddress: c.account });
             const hash = await c.walletClient.writeContract({
@@ -57,7 +57,7 @@ export function Agent() {
             }
             throw new Error(`no Paid event in ${hash}`);
           })}>Pay merchant</Btn>
-          <Btn disabled={!s} busy={busy.rem} onClick={run("rem", async () => readRemaining(s!))}>Reveal my remaining budget</Btn>
+          <Btn disabled={!s} busy={busy.rem} wait="Decrypting through the Zama relayer, about 6 s." onClick={run("rem", async () => readRemaining(s!))}>Reveal my remaining budget</Btn>
         </div>
         {remaining !== undefined && <div className="stat mt-3"><div><span>My remaining budget</span><b className="reveal">{formatUnits(remaining, 6)}</b></div></div>}
       </div>

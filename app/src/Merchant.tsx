@@ -24,7 +24,7 @@ export function Merchant() {
           <Field label="Order price (cUSDC)" inputMode="decimal" value={price} onChange={setPrice} />
         </div>
         <div className="mt-3">
-          <Btn kind="primary" disabled={!s} busy={busy.load} onClick={run("load", async () => {
+          <Btn kind="primary" disabled={!s} busy={busy.load} wait="Decrypting through the Zama relayer, about 6 s per payment." onClick={run("load", async () => {
             const c = s!;
             const ids = await c.publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "paymentsOf", args: [c.account] });
             const out: Row[] = [];

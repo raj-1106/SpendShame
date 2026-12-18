@@ -15,7 +15,7 @@ export function Stranger() {
         <div className="row">
           <Field grow mono label="Vault address" value={vault} onChange={(v) => setVault(v as Address)} />
           <Field label="Payment #" value={id} onChange={setId} />
-          <Btn kind="primary" busy={busy.try} onClick={run("try", async () => {
+          <Btn kind="primary" busy={busy.try} wait="Asking the Zama relayer to decrypt, about 6 s." onClick={run("try", async () => {
             setOut(undefined);
             const s = strangerSession(); // fresh random key, no on-chain rights
             const p = await publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "payment", args: [BigInt(id)] });

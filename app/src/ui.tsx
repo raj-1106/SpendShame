@@ -7,12 +7,16 @@ export const addrLink = (a: Address) => (
   <a className="mono" href={`${EXPLORER}/address/${a}`} target="_blank" rel="noreferrer">{short(a)}</a>
 );
 
-export function Btn(p: { onClick: () => void; busy?: boolean; disabled?: boolean; kind?: "primary" | "danger"; children: ReactNode }) {
+/** `wait` is a hint shown beside the button while it is busy (for slow steps such as relayer decryption). */
+export function Btn(p: { onClick: () => void; busy?: boolean; disabled?: boolean; kind?: "primary" | "danger"; wait?: string; children: ReactNode }) {
   return (
-    <button className={`btn ${p.kind ?? ""}`} onClick={p.onClick} disabled={p.disabled || p.busy} aria-busy={p.busy}>
-      {p.busy && <span className="spin" aria-hidden />}
-      {p.children}
-    </button>
+    <>
+      <button className={`btn ${p.kind ?? ""}`} onClick={p.onClick} disabled={p.disabled || p.busy} aria-busy={p.busy}>
+        {p.busy && <span className="spin" aria-hidden />}
+        {p.children}
+      </button>
+      {p.busy && p.wait && <span className="wait" role="status">{p.wait}</span>}
+    </>
   );
 }
 

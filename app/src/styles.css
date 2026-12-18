@@ -73,6 +73,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .btn:disabled, .btn.primary:disabled, .btn.danger:disabled { background: transparent; border: 2px dashed var(--disabled); color: var(--disabled); cursor: not-allowed; }
 .spin { width: 0.6em; height: 0.6em; background: currentColor; flex: none; animation: pulse 0.9s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
+.wait { margin-left: var(--sp-3); color: var(--muted); font: 0.8125rem/1.3 var(--mono); }
 details summary { cursor: pointer; display: flex; align-items: center; min-height: 44px; font: 0.8125rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink); }
 details summary::before { content: "+"; display: inline-block; width: 1.5ch; }
 details[open] summary::before { content: "\2212"; }
