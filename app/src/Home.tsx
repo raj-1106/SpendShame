@@ -46,7 +46,7 @@ const limits = [
   "A merchant learns one bit per payment: paid or refused.",
   "Addresses, timing, payment count and the agent-to-merchant graph are public.",
   "HCU is not measured; it is inferred from documented per-op costs.",
-  "Wallet flows on this hosted site have not been exercised yet.",
+  "Wallet flows on this site were exercised with a scripted test wallet, not yet with MetaMask.",
   "cUSDCMock is a Zama-owned proxy that can be upgraded or paused.",
   "If the relayer or KMS is down, payments still go through but nobody can decrypt, so delivery stalls.",
 ];

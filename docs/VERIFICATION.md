@@ -100,11 +100,12 @@ forge verify-contract --chain-id 97 --verifier sourcify --compiler-version 0.8.2
 - API: https://sourcify.dev/server/v2/contract/97/0x45a7838741959bc84cb7fd6bbc86b615fa41219f returns `creationMatch: match`, `runtimeMatch: match`, `verifiedAt: 2026-12-17T11:16:33Z`. Add `?fields=sources` for the source text.
 - Browser page: https://repo.sourcify.dev/97/0x45a7838741959bc84cb7fd6bbc86b615fa41219f (HTTP 200; it is a script-rendered page, so the API call above is the checked evidence).
 
-### BscScan - BLOCKED (not run)
-- `ETHERSCAN_API_KEY` is not set in `.env` (count 0), so nothing was submitted.
-- The Etherscan V2 supported-chains page (docs.etherscan.io/supported-chains) lists "BNB Smart Chain Testnet | 97 | Paid tier only". A free key is therefore expected to be refused for chain 97 (not tried).
-- BscScan showing Sourcify-verified source: UNVERIFIED; assume it does not.
-- To do it: get a paid-tier key at etherscan.io > API Dashboard, add `ETHERSCAN_API_KEY=` to `.env`, then run:
+### BscScan - VERIFIED (checked 2026-12-18)
+- An Etherscan key was used and the submission via Etherscan V2 was accepted. `checkverifystatus` for GUID 5b1hauditehzvqzmxxg6yneiimwlihi4hal4ixsmtq5yzyc7jk returns "Already Verified".
+- `getsourcecode` (Etherscan V2, chainid 97) for 0x45a7838741959bc84cb7fd6bbc86b615fa41219f returns ContractName SpendVault, CompilerVersion v0.8.27+commit.40a35a09, with source.
+- Explorer: https://testnet.bscscan.com/address/0x45a7838741959bc84cb7fd6bbc86b615fa41219f#code
+- Sourcify is unchanged (`match`, above).
+- To reproduce (needs your own key as `ETHERSCAN_API_KEY` in `.env`):
 ```bash
 set -a; . ./.env; set +a
 forge verify-contract --watch --chain-id 97 --verifier etherscan \
@@ -114,3 +115,6 @@ forge verify-contract --watch --chain-id 97 --verifier etherscan \
   --constructor-args 0x000000000000000000000000bd875fbc6048461f703691793049da082cef9e78000000000000000000000000e8fbad5d7d39768b672895cd3f77eca181d80c63 \
   0x45a7838741959bc84cb7fd6bbc86b615fa41219f contracts/SpendVault.sol:SpendVault
 ```
+
+## CI
+Workflow `ci` (job `check`) succeeded on runs [50122035971](https://github.com/raj-1106/SpendShame/actions/runs/50122035971), [50061446216](https://github.com/raj-1106/SpendShame/actions/runs/50061446216), [50045500354](https://github.com/raj-1106/SpendShame/actions/runs/50045500354), [50038671327](https://github.com/raj-1106/SpendShame/actions/runs/50038671327) (re-checked via the GitHub API on 2026-12-18; 50122035971 is the newest). Earlier run [50037971384](https://github.com/raj-1106/SpendShame/actions/runs/50037971384) failed on `actions/checkout` for a SHA-256 object-format repo; fixed with `GIT_DEFAULT_HASH: sha256`.

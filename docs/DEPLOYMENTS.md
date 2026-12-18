@@ -64,7 +64,7 @@ Vault `0xca0075c56697faa5584d5e328d48bbfe19cd23d5`, owner = company key, token =
 
 All e2e checks PASS. Agent now has cap 5000 and the vault holds 260 cUSDC.
 
-## Vault with recipient allowlist, 2026-12-16 (current)
+## Vault with recipient allowlist, 2026-12-16
 Vault `0x5e574a87c317613aa0ec1d3883f09324129f1dd9`, owner = company key. `pay` reverts with `RecipientNotAllowed` unless the owner called `allowRecipient(agent, recipient)`. The vault above (`0xca0075c5…23d5`, no allowlist) is superseded; its balance (260 cUSDC) was not withdrawn.
 
 | Step | Tx | Observed |
@@ -115,4 +115,53 @@ Vault `0x45a7838741959bc84cb7fd6bbc86b615fa41219f`, owner = company key. Superse
 | 3 replay of paymentId 7 | n/a | 402 |
 | 4 pay with a wrong memo | 0x19c8c24c14e975dc2003ebba7a369fa2e13e4f7ec79afc8a0eccd7d05a0296ba | paymentId 9; moved the price, server answered 402 (memo mismatch) |
 
-All e2e402 checks PASS. Not run on chain: ownership transfer, the Vercel-hosted app against this vault (the app default was changed to this address; the hosted site updates only after a push and redeploy).
+All e2e402 checks PASS. Not run on chain: ownership transfer.
+
+## Browser-driven run (headless Edge with an injected test wallet), 2026-12-18
+Method: headless Edge 159 on Windows drove the app UI over CDP. The wallet is a scripted EIP-1193 provider injected through CDP and backed by the test keys held in Node (keys never enter the page). It is NOT MetaMask or any extension wallet. App code was not changed (no app bug found).
+
+```bash
+node scripts/e2e-browser.ts <baseUrl> <local|hosted> [--dry] [--from <step>]   # run with Windows Node 24: WSL cannot reach the Edge debug port in NAT mode
+```
+
+Targets: local is `vite preview` of `app/dist` on http://localhost:4173; hosted is https://spend-shame.vercel.app/, whose live bundle `/assets/index-DWU5vLNz.js` was byte-identical to the local build (`cmp`) on 2026-12-18, before the one-sentence text change at `Home.tsx` line 49. The hosted site picks that change up only after the next push and deploy. Both targets: every step PASS, 10 txs each, all receipts `success`. Vault: `0x45a7838741959bc84cb7fd6bbc86b615fa41219f`.
+
+### Hosted (https://spend-shame.vercel.app/)
+| Step | Result | Txs | UI text |
+|---|---|---|---|
+| company-setagent | PASS | [0x8cff34…aac1](https://testnet.bscscan.com/tx/0x8cff346a1ea4cfb4ade78a543ac621b9c2d77be993c65b099739452eef17aac1) | setAgent confirmed view tx |
+| company-recipient | PASS | [0xe89f26…12e6](https://testnet.bscscan.com/tx/0xe89f268c06b8f821b943103c4154cfb10be0f6a61fb87c88d48aeedf25ac12e6), [0x85d697…3eef](https://testnet.bscscan.com/tx/0x85d697aa370652c5ad668c4e7372bfd8d743347424b9ee6328d7ea20bfed3eef), [0x436058…5164](https://testnet.bscscan.com/tx/0x436058341c09d06e4a16e4e5cdc3cfb04d48f20383fe88235bc53ced813a5164) | allowRecipient confirmed view tx |
+| company-status | PASS | n/a | {'Agent':'active','Expires':'25/12/2026','Remaining':'15'} |
+| agent-pay | PASS | [0x5b56ba…59c6](https://testnet.bscscan.com/tx/0x5b56ba319bfde9274c92b40efcda55443e67dccaf3d11a9fad62bf94e97c59c6), [0x373bed…9a80](https://testnet.bscscan.com/tx/0x373bed7fd922048cdcabb6d3519bc541588a39829fa105cd352d1867a1999a80), [0x8742c6…67a6](https://testnet.bscscan.com/tx/0x8742c667829ace0aadea9b56d4a3f638817ac1828441d45daf26b6a4c42267a6) | Moved 10 cUSDC view tx / Paid event emitted, 0 moved (over cap or underfunded) view tx / Paid event emitted, 0 moved (over cap or underfunded) view tx |
+| company-reset | PASS | [0x4ef933…357c](https://testnet.bscscan.com/tx/0x4ef933c6638b80acb9049c39d45905babe37c0f9d60648c98d9c0300ee05357c) | setAgent confirmed view tx |
+| agent-pay-after-reset | PASS | [0xe4f3f8…65c9](https://testnet.bscscan.com/tx/0xe4f3f8b10ea9711cd5c5dfdacfdd71c50286da1df2bb64bfe12e71a52c3665c9) | Moved 10 cUSDC view tx |
+| company-cap100 | PASS | [0xe75966…b3cd](https://testnet.bscscan.com/tx/0xe75966609a8a428cbaf22856514d80e28711e384410c4c337b8ca3dcc2f6b3cd) | setAgent confirmed view tx |
+| merchant | PASS | n/a | see merchant rows below |
+| stranger | PASS | n/a | Refused, as designed. ('not entitled to decrypt', needs an on-chain ACL grant) |
+| receipts | PASS | n/a | 18 rows, ids 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17, Amount cell: encrypted |
+
+Merchant Decision rows (payment id, amount, decision): #14 10 "Paid in full: deliver", #15 0 "Refused: nothing received, do not deliver", #16 0 "Refused: nothing received, do not deliver", #17 10 "Paid in full: deliver". Stranger: "Refused, as designed." Public receipts: 18 rows (ids 0 to 17), Amount cell "encrypted".
+
+### Local build (vite preview, localhost:4173)
+Ran in two parts. The first attempt stopped at the agent connect after 4 txs: wallet extensions in the headless Edge profile took over `window.ethereum`. That was a script problem, not an app bug; it was fixed with `--disable-extensions` plus waiting for the reload, then the run resumed with `--from agent-pay`. Only the last of the 3 pays has its UI text recorded; the first local pay's "Moved 10" is shown by merchant row #10 (10, "Paid in full: deliver").
+
+The local run used an earlier revision of `scripts/e2e-browser.ts`: it recorded only the last pay's UI text, and the extensions/reload-wait fix landed between part 1 and part 2. The committed script records all three pays, and the hosted run used it. After the hosted run the script also got hardening with no flow change (validated with `--dry` only; no full tx run since): output defaults to the OS temp dir (`E2E_OUT`, default OS temp dir/spendshame-e2e), a sign-address check, and CDP origin/close handling.
+
+| Step | Result | Txs | UI text |
+|---|---|---|---|
+| company-setagent | PASS | [0x99f0d5…cac8](https://testnet.bscscan.com/tx/0x99f0d50e7c4a74b3ca5080ebf642a8a09977c54c3ec4674590b6676b142bcac8) | setAgent confirmed view tx |
+| company-recipient | PASS | [0x58a82b…9f65](https://testnet.bscscan.com/tx/0x58a82be5b4fd9b0a6024aedebbc6ba2f1543575f4371033a0f0bbc178cc69f65), [0xc09406…49db](https://testnet.bscscan.com/tx/0xc09406baa5651c44ea5ebcec1d3983ebcda7fd5d8efbd815e749fb7039cf49db), [0xc9686e…c383](https://testnet.bscscan.com/tx/0xc9686e3c89677c8ac978dc86dafa1c08cc1628dfbc211ca50dd737bac43bc383) | allowRecipient confirmed view tx |
+| company-status | PASS | n/a | {'Agent':'active','Expires':'25/12/2026','Remaining':'15'} |
+| agent-pay | PASS | [0x0490c1…4023](https://testnet.bscscan.com/tx/0x0490c1dca08b52ae7783e354f64fec724a174b68c307ae711427793ae4714023), [0xf4ae18…45e0](https://testnet.bscscan.com/tx/0xf4ae1822f8a8fe37628f2e247381d3750218c26a242ba1d7c6b12bc50fda45e0), [0xbc5b00…30a0](https://testnet.bscscan.com/tx/0xbc5b008c195229c32a12945eea1ce8a294f1d2f46bd0a78e0b88ae4fcb9530a0) | Paid event emitted, 0 moved (over cap or underfunded) view tx |
+| company-reset | PASS | [0xa274af…a92a](https://testnet.bscscan.com/tx/0xa274af4d4ba3c6c4700069a9feb04d4aa4e67a1418ac60da60c80591ad1aa92a) | setAgent confirmed view tx |
+| agent-pay-after-reset | PASS | [0x36de2c…b54e](https://testnet.bscscan.com/tx/0x36de2c65a287416bd20f6fdec1bbd14e6af6c6c896b9a1de89ac8f1388ceb54e) | Moved 10 cUSDC view tx |
+| company-cap100 | PASS | [0xfcb893…1159](https://testnet.bscscan.com/tx/0xfcb8933f240b43b32249cee237fdd9cef4c3e2cabbdeb94b417afdd3fc9c1159) | setAgent confirmed view tx |
+| merchant | PASS | n/a | see merchant rows below |
+| stranger | PASS | n/a | Refused, as designed. ('not entitled to decrypt', needs an on-chain ACL grant) |
+| receipts | PASS | n/a | 14 rows, ids 0,1,2,3,4,5,6,7,8,9,10,11,12,13, Amount cell: encrypted |
+
+Merchant Decision rows: #10 10 "Paid in full: deliver", #11 0 "Refused: nothing received, do not deliver", #12 0 "Refused: nothing received, do not deliver", #13 10 "Paid in full: deliver". Stranger: "Refused, as designed." Public receipts: 14 rows (ids 0 to 13), Amount cell "encrypted".
+
+End state (both runs, last `setAgent`): `isAllowedRecipient(agent, merchant)` true, cap 100 set, agent active, not frozen. tBNB: company 0.0983810777 to 0.0962128937; agent 0.14887579125 to 0.13949872725; merchant 0 (it sends no tx).
+
+Not exercised in the browser: the Deploy vault button, Fund ("Send to vault"), Revoke agent, "Payments" and "Reveal vault balance" on Company, "Reveal my remaining budget" on Agent, real MetaMask or any extension wallet, other browsers, mobile.
