@@ -2,6 +2,8 @@
 pragma solidity ^0.8.27;
 
 import {Vm} from "forge-std/Vm.sol";
+import {console2} from "forge-std/console2.sol";
+import {FhevmHCUMeter} from "@fhevm/forge/IFhevm.sol";
 import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
 import {ICleartextACL, ACL_ADDRESS} from "@fhevm/forge/_host/ForgeFhevmDeploy.sol";
 import {ebool, euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
@@ -456,5 +458,33 @@ contract SpendVaultTest is TestFhevm {
         euint64 afterPay = _remaining(agent.addr);
         assertTrue(_allowed(afterPay, stranger.addr));
         assertFalse(_allowed(afterPay, company.addr));
+    }
+
+    // HCU of vault.pay on the local @fhevm/forge stack. The token is the mock, so the numbers cover the vault plus
+    // the mock transfer, not the real cUSDCMock transfer. Protocol caps: 20M per transaction, 5M depth.
+    function _payHCU(Account memory a, uint64 amt) internal returns (FhevmHCUMeter memory m) {
+        (externalEuint64 h, bytes memory p) = encryptUint64(amt, address(vault), a.addr);
+        resetHCU();
+        vm.prank(a.addr);
+        vault.pay(merchant.addr, h, p, MEMO);
+        m = lastHCU();
+    }
+
+    function test_payHCU() public {
+        _setAgent(agent, 100, UNTIL);
+        FhevmHCUMeter memory first = _payHCU(agent, 10); // first pay to this merchant in the epoch
+        FhevmHCUMeter memory inCap = _payHCU(agent, 10);
+        FhevmHCUMeter memory overCap = _payHCU(agent, 500); // refused, freezes the pair
+        FhevmHCUMeter memory frozen = _payHCU(agent, 10); // in cap, but frozen
+        console2.log("HCU tx/depth first-in-cap", first.transaction, first.maxHandle);
+        console2.log("HCU tx/depth in-cap", inCap.transaction, inCap.maxHandle);
+        console2.log("HCU tx/depth over-cap", overCap.transaction, overCap.maxHandle);
+        console2.log("HCU tx/depth frozen", frozen.transaction, frozen.maxHandle);
+        FhevmHCUMeter[4] memory all = [first, inCap, overCap, frozen];
+        for (uint256 i = 0; i < 4; i++) {
+            assertGt(all[i].transaction, 0);
+            assertLt(all[i].transaction, 20_000_000);
+            assertLt(all[i].maxHandle, 5_000_000);
+        }
     }
 }

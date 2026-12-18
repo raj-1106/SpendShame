@@ -30,4 +30,4 @@ Agent encrypts (bound to vault and agent address) -> `pay` -> vault clamps again
 Zama's limited-operator primitive (OpenZeppelin PR #445) is unreleased and the deployed cUSDCMock does not have the 4-argument `setOperator`. The vault mirrors its semantics (cumulative encrypted allowance, clamp to zero, no revert) over the existing token. Claims about PR #445 are from docs/VERIFICATION.md.
 
 ## Test setup
-Forge tests use `@fhevm/forge` and a local stand-in token (`test/mocks/MockConfidentialToken.sol`), not the real cUSDCMock. The real token is covered by the chain-97 e2e run, which has not been repeated for the freeze and ownership changes (36 forge tests pass locally with mock FHEVM).
+Forge tests use `@fhevm/forge` and a local stand-in token (`test/mocks/MockConfidentialToken.sol`), not the real cUSDCMock. The real token is covered by the chain-97 e2e run, which has not been repeated for the freeze and ownership changes (37 forge tests pass locally with mock FHEVM).

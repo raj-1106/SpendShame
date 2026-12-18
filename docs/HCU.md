@@ -2,9 +2,24 @@
 
 Limits: 20M HCU per transaction, 5M depth (Zama docs, see VERIFICATION.md).
 
-HCU is **not measured** here. The figures below are inferred from the documented per-op costs.
+## Measured HCU (local forge, `test_payHCU`)
 
-| Function | Inferred HCU | Measured gas on chain 97 | Tx |
+`@fhevm/forge` meters HCU on the stacks it deploys (Zama docs: Measure HCU). `test_payHCU` in test/SpendVault.t.sol reads `lastHCU()` around one `vault.pay`:
+
+| `pay` branch | Transaction HCU | Depth (maxHandle) |
+|---|---|---|
+| first in-cap payment to a merchant | 1,135,162 | 595,000 |
+| later in-cap payment | 1,135,066 | 595,000 |
+| over-cap (refused, freezes the pair) | 1,135,066 | 595,000 |
+| in-cap but frozen | 1,135,066 | 595,000 |
+
+About 5.7% of the 20M transaction cap and 12% of the 5M depth cap. The branches cost the same HCU, as expected: the vault computes every branch on encrypted values. The 96 HCU extra on the first call is a one-off in that sample.
+
+Limits of this measurement: it runs on the local cleartext stack, not on chain 97 (the meter reverts elsewhere), and the token is the test mock, not the real cUSDCMock. So the figure is the vault plus a mock transfer. The real token's transfer may cost more or less. The earlier inference (about 0.95M, depth about 640k, from the documented per-op costs) is in the same range. HCU on the live chain was not read.
+
+The table below is the earlier inference, kept for the other functions.
+
+| Function | Inferred HCU (superseded for `pay` by the measurement above) | Measured gas on chain 97 | Tx |
 |---|---|---|---|
 | `pay` (token transfer ~586k + clamp ~366k) | ~0.95M (depth ~640k) | 1,003,239 (pay 40), 966,350 (pay 80, over cap) | see DEPLOYMENTS.md |
 | `setAgent` | not inferred | 358,466 | 0x51ffab7b... |
@@ -27,7 +42,7 @@ Local forge runs, 36 tests, epoch-based freeze:
 | `transferOwnership` | n/a | max 47,725 |
 | `acceptOwnership` | n/a | max 33,113 |
 
-There is no `clearFreeze` row: the function was removed, and `setAgent` clears freezes by bumping the epoch. Averages and medians are not like-for-like with earlier runs because the test mix changed. HCU for the new `pay` was not measured or inferred.
+There is no `clearFreeze` row: the function was removed, and `setAgent` clears freezes by bumping the epoch. Averages and medians are not like-for-like with earlier runs because the test mix changed. HCU for the new `pay` is measured above.
 
 ## Measured gas on chain 97, current vault 0x45a7838741959bc84cb7fd6bbc86b615fa41219f
 | Payment | Position | Moved | Gas used | Tx |

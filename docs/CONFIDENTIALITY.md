@@ -35,4 +35,4 @@ An over-cap payment moves 0 and the transaction succeeds. A revert would let any
 - Forge tests check ACLs with the ACL contract's `isAllowed` (merchant yes on `t`, no on `remaining`; other agent no; stranger no).
 - The owner's vault balance decrypt is shown live (balance 520 via `allowOwnerBalance`, see docs/DEPLOYMENTS.md).
 - Not yet shown live: that the merchant cannot decrypt `remaining`.
-- The epoch-based freeze and two-step ownership are covered by forge tests only (36 pass, mock FHEVM). The freeze also ran on chain 97 (e2e on `0x45a7838741959bc84cb7fd6bbc86b615fa41219f`, see DEPLOYMENTS); ownership transfer did not.
+- The epoch-based freeze and two-step ownership are covered by forge tests only (37 pass, mock FHEVM). The freeze also ran on chain 97 (e2e on `0x45a7838741959bc84cb7fd6bbc86b615fa41219f`, see DEPLOYMENTS); ownership transfer did not.

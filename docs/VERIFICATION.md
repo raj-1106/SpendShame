@@ -54,7 +54,7 @@ Source: api.github.com/repos/OpenZeppelin/openzeppelin-confidential-contracts/pu
 ## (e) HCU and public decryption - VERIFIED (docs costs.md, hcu.md; api-reference/public-decryption.md)
 - Limits: 20M HCU per tx, 5M depth.
 - euint64 non-scalar: add 162k, sub 162k, ge 152k, le 149k, select 55k, eq 120k.
-- INFERRED: limited `transferFrom` about 952k HCU, depth about 640k. Vault clamp adds about 366k on top of a token transfer (about 586k), so `pay` is about 0.95M HCU. Fine for single payments.
+- MEASURED (local forge, mock token, 2026-12-18): `pay` 1,135,066 HCU, depth 595,000 (HCU.md). INFERRED earlier: limited `transferFrom` about 952k HCU, depth about 640k. Vault clamp adds about 366k on top of a token transfer (about 586k), so `pay` is about 0.95M HCU. Fine for single payments.
 - Public decryption: `FHE.makePubliclyDecryptable` + SDK `decryptPublicValues` + `FHE.checkSignatures(handles, abiEncodedCleartexts, proof)`; no replay protection (needs own flag). Not used in the core design.
 
 ## (f) Chain 97 infrastructure and prior art
